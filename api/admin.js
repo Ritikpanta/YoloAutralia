@@ -11,6 +11,29 @@ import { hashPassword } from "../lib/auth.js";
 import crypto from "node:crypto";
 import { SHOP } from "../lib/shop-config.js";
 import { buildInsights, storeHealth } from "../lib/insights.js";
+import { stripe } from "../lib/stripe.js";
+
+// Ask Stripe whether the checkout settings actually work (not just whether they exist). Cached for a minute.
+let stripeCache = { at: 0, issues: [] };
+async function stripeIssues() {
+  if (Date.now() - stripeCache.at < 60_000) return stripeCache.issues;
+  const issues = [], key = String(process.env.STRIPE_SECRET_KEY || ""), gst = String(process.env.STRIPE_GST_RATE_ID || ""), wh = String(process.env.STRIPE_WEBHOOK_SECRET || "");
+  const clean = (m) => String(m || "").replace(/^Stripe [^:]+: /, "");
+  if (key) {
+    if (!/^(sk|rk)_(test|live)_[A-Za-z0-9]+$/.test(key)) issues.push(["STRIPE_SECRET_KEY isn't in the right format", "It should start with sk_test_ or sk_live_ with no quotes, spaces or line breaks. Remove it on Vercel, add it again, and redeploy."]);
+    else { try { await stripe("balance", null, "GET"); } catch (e) { issues.push(["Stripe rejected the secret key", clean(e.message) + " Copy the Secret key again from Stripe → Developers → API keys."]); } }
+  }
+  if (gst) {
+    if (!/^txr_[A-Za-z0-9]+$/.test(gst)) issues.push(["STRIPE_GST_RATE_ID isn't in the right format", `It should look like txr_… with no quotes (it currently starts with "${gst.slice(0, 5)}"). Checkout fails until this is fixed or removed.`]);
+    else if (key && !issues.length) {
+      try { const r = await stripe(`tax_rates/${gst}`, null, "GET"); if (!r.active || !r.inclusive || Number(r.percentage) !== 10) issues.push(["The GST tax rate in Stripe isn't 10% inclusive and active", "Create a new one (10%, inclusive, Australia) and put its txr_ id in STRIPE_GST_RATE_ID."]); }
+      catch (e) { issues.push(["Stripe can't find the GST tax rate", clean(e.message) + " The txr_ id must come from the same Stripe account (test or live) as the secret key."]); }
+    }
+  }
+  if (wh && !/^whsec_[A-Za-z0-9]+$/.test(wh)) issues.push(["STRIPE_WEBHOOK_SECRET isn't in the right format", "It should start with whsec_ with no quotes. Paid orders won't be recorded until it's fixed."]);
+  stripeCache = { at: Date.now(), issues };
+  return issues;
+}
 
 const LOG_TAB = "Admin Log";
 const LOG_H = ["Time (Sydney)", "Admin", "Action", "Details"];
@@ -114,6 +137,9 @@ async function dashboard(days) {
     else if (r.total <= 2) low.push({ model: r.model, colourway: r.colourway, missing: [], left: r.total });
   }
   const health = storeHealth();
+  let stripeProblems = [];
+  try { stripeProblems = await stripeIssues(); } catch (e) { console.error("stripe check failed", e); }
+  health.stripeOk = health.payments && !stripeProblems.length;
   return {
     days, unit, health, currency: "AUD", freeOver: SHOP.shipping.freeOver,
     kpis: {
@@ -125,7 +151,8 @@ async function dashboard(days) {
     series: [...map.values()], top: [...top.values()].sort((a, b) => b.units - a.units).slice(0, 8), sizeMix, stockBySize,
     categories: [...cats.values()].sort((a, b) => b.pairs - a.pairs),
     stock: rows.map(({ product, ...r }) => ({ ...r, name: product?.name || null, category: product?.category || null, image: product?.image || "", hex: product?.hex || null })),
-    insights: buildInsights({ orders, rows, days, health, freeOver: SHOP.shipping.freeOver }),
+    insights: [...stripeProblems.map(([title, detail]) => ({ level: "urgent", title, detail, view: null })),
+      ...buildInsights({ orders, rows, days, health, freeOver: SHOP.shipping.freeOver })].filter((i, n, all) => !(i.level === "ok" && all.some((x) => x.level === "urgent"))).slice(0, 10),
     low: low.slice(0, 40), out: out.slice(0, 40), recent: [...orders].sort((a, b) => String(b.when).localeCompare(String(a.when))).slice(0, 8)
   };
 }

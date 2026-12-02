@@ -135,7 +135,7 @@ function insightsList(list) {
 function statusStrip(h) {
   const chip = (ok, good, bad, warn) => `<li class="${ok === "warn" ? "warn" : ok ? "good" : "bad"}"><i></i>${ok === "warn" ? warn : ok ? good : bad}</li>`;
   return `<ul class="adm-status" aria-label="Store status">
-    ${chip(h.payments ? (h.testMode ? "warn" : true) : false, "Payments live", "Payments not connected", "Payments in test mode")}
+    ${chip(h.payments && h.stripeOk === false ? false : h.payments ? (h.testMode ? "warn" : true) : false, "Payments live", h.payments ? "Payments set up wrongly" : "Payments not connected", "Payments in test mode")}
     ${chip(h.webhook, "Orders recorded automatically", "Orders not recorded")}
     ${chip(h.sheet, "Stock sheet connected", "Stock sheet not connected")}
     ${chip(h.gst, "GST on receipts", "No GST on receipts")}

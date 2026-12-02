@@ -163,3 +163,13 @@ test("admin overview: stock linked to products, charts data and suggestions", as
   const inv = await (await admin.GET(get("/api/admin?a=inventory", c))).json();
   assert.equal(inv.rows.length, 2); assert.ok("product" in inv.rows[0] && "total" in inv.rows[0]);
 });
+
+test("admin overview names a badly pasted Stripe setting", async () => {
+  process.env.STRIPE_GST_RATE_ID = '"txr_abc"';
+  const c = cookieOf(await admin.POST(post("/api/admin?a=login", { credential: idToken("boss@yolo.example") })));
+  await new Promise((r) => setTimeout(r, 0));
+  const d = await (await admin.GET(get("/api/admin?a=dashboard&days=7", c))).json();
+  assert.ok(d.insights.some((i) => i.level === "urgent" && /GST_RATE_ID isn't in the right format|rejected the secret key/.test(i.title)));
+  assert.equal(d.health.stripeOk, false);
+  delete process.env.STRIPE_GST_RATE_ID;
+});
