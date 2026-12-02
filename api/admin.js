@@ -10,6 +10,7 @@ import { listCustomers, findCustomer, saveCustomer } from "../lib/customers.js";
 import { hashPassword } from "../lib/auth.js";
 import crypto from "node:crypto";
 import { SHOP } from "../lib/shop-config.js";
+import { buildInsights, storeHealth } from "../lib/insights.js";
 
 const LOG_TAB = "Admin Log";
 const LOG_H = ["Time (Sydney)", "Admin", "Action", "Details"];
@@ -43,43 +44,89 @@ function cleanOrders(rows) {
   });
 }
 
+// Which product (and colour) on the website sells each Master Inventory row.
+const same = (a, b) => String(a || "").trim().toLowerCase() === String(b || "").trim().toLowerCase();
+function linkRows(invRows, products) {
+  return invRows.map((r) => {
+    let prod = null, colour = null;
+    for (const p of products) {
+      const c = (p.colourways || []).find((x) => x.sheet && same(x.sheet.model, r.model) && same(x.sheet.colourway, r.colourway));
+      if (c) { prod = p; colour = c; break; }
+      if (!prod && p.sheetRow && same(p.sheetRow.model, r.model) && same(p.sheetRow.colourway, r.colourway)) prod = p;
+    }
+    const sized = Object.values(r.sizes).some((n) => n > 0) || r.bulk === 0;
+    const total = sized ? SIZES.reduce((a, s) => a + (r.sizes[s] || 0), 0) : r.bulk;
+    const price = prod ? (Number(prod.sale) > 0 ? Number(prod.sale) : Number(prod.price) || 0) : 0;
+    return { rowNumber: r.rowNumber, model: r.model, colourway: r.colourway, sizes: r.sizes, bulk: r.bulk, sized, total,
+      label: `${r.model} ${r.colourway}`, price, live: Boolean(prod && !prod.hidden),
+      product: prod ? { slug: prod.slug, name: prod.name, category: prod.category, image: prod.cutout || prod.images?.[0] || "", hidden: Boolean(prod.hidden),
+        colour: colour ? colour.name : null, hex: colour?.hex || null, saleLabel: (prod.name + (colour ? " " + colour.name : "")).toLowerCase() } : null };
+  });
+}
+
+// Period buckets: days up to a month, weeks up to a quarter, months beyond.
+function buckets(from, now, days) {
+  const unit = days <= 31 ? "day" : days <= 92 ? "week" : "month";
+  const keyOf = (d) => {
+    if (unit === "day") return dayKey(d);
+    if (unit === "month") return d.toISOString().slice(0, 7);
+    const m = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - ((d.getUTCDay() + 6) % 7)));
+    return dayKey(m);
+  };
+  const map = new Map();
+  for (let d = new Date(from); d <= now; d = new Date(d.getTime() + 86400_000)) { const k = keyOf(d); if (!map.has(k)) map.set(k, { key: k, revenue: 0, orders: 0, units: 0 }); }
+  return { unit, keyOf, map };
+}
+
 async function dashboard(days) {
   const [orders, inv, products] = await Promise.all([readOrders().then(cleanOrders), readInventory(), allProducts({ fresh: true })]);
   const now = new Date(); const from = new Date(now.getTime() - days * 86400_000);
   const prevFrom = new Date(from.getTime() - days * 86400_000);
   const inRange = orders.filter((o) => o.when && new Date(o.when) >= from);
   const prev = orders.filter((o) => o.when && new Date(o.when) >= prevFrom && new Date(o.when) < from);
+  const last90 = orders.filter((o) => o.when && now - new Date(o.when) <= 90 * 86400_000);
   const sum = (a) => a.reduce((s, o) => s + o.total, 0);
   const units = (a) => a.reduce((s, o) => s + o.items.reduce((n, i) => n + i.qty, 0), 0);
-  const byDay = new Map();
-  for (let d = new Date(from); d <= now; d = new Date(d.getTime() + 86400_000)) byDay.set(dayKey(d), { day: dayKey(d), revenue: 0, orders: 0 });
-  for (const o of inRange) { const k = dayKey(new Date(o.when)); const b = byDay.get(k); if (b) { b.revenue += o.total; b.orders += 1; } }
+
+  const { unit, keyOf, map } = buckets(from, now, days);
+  for (const o of inRange) { const b = map.get(keyOf(new Date(o.when))); if (b) { b.revenue += o.total; b.orders += 1; b.units += o.items.reduce((n, i) => n + i.qty, 0); } }
+
   const top = new Map();
   for (const o of inRange) for (const i of o.items) { const t = top.get(i.label) || { label: i.label, units: 0 }; t.units += i.qty; top.set(i.label, t); }
   const sizeMix = Object.fromEntries(SIZES.map((s) => [s, 0]));
   for (const o of inRange) for (const i of o.items) if (sizeMix[i.size] != null) sizeMix[i.size] += i.qty;
-  // stock health from Master Inventory
-  const priceFor = (row) => {
-    const p = products.find((x) => x.colourways?.some((c) => c.sheet && c.sheet.model === row.model && c.sheet.colourway === row.colourway) || (x.sheetRow && x.sheetRow.model === row.model));
-    return p ? (Number(p.sale) > 0 ? Number(p.sale) : p.price) : 0;
-  };
+
+  // stock, with what each row sold
+  const rows = linkRows(inv.rows, products);
+  const soldIn = (list, row) => row.product ? list.reduce((n, o) => n + o.items.filter((i) => i.label.toLowerCase() === row.product.saleLabel).reduce((m, i) => m + i.qty, 0), 0) : 0;
+  for (const r of rows) { r.sold = soldIn(inRange, r); r.soldAll90 = soldIn(last90, r); }
+
   let pairs = 0, retail = 0; const low = [], out = [];
-  for (const r of inv.rows) {
-    const sized = Object.values(r.sizes).some((n) => n > 0);
-    const n = sized ? Object.values(r.sizes).reduce((a, b) => a + b, 0) : r.bulk;
-    pairs += n; retail += n * priceFor(r);
-    if (n === 0) out.push({ model: r.model, colourway: r.colourway });
-    else if (sized) { const thin = SIZES.filter((s) => r.sizes[s] === 0); if (thin.length) low.push({ model: r.model, colourway: r.colourway, missing: thin, left: n }); }
-    else if (n <= 2) low.push({ model: r.model, colourway: r.colourway, missing: [], left: n });
+  const stockBySize = Object.fromEntries(SIZES.map((s) => [s, 0]));
+  const cats = new Map();
+  for (const r of rows) {
+    pairs += r.total; retail += r.total * r.price;
+    if (r.sized) for (const s of SIZES) stockBySize[s] += r.sizes[s] || 0;
+    const cat = r.product?.category || "unlinked";
+    const c = cats.get(cat) || { category: cat, pairs: 0, value: 0, colourways: 0 }; c.pairs += r.total; c.value += r.total * r.price; c.colourways += 1; cats.set(cat, c);
+    if (r.total === 0) out.push({ model: r.model, colourway: r.colourway });
+    else if (r.sized) { const thin = SIZES.filter((s) => !r.sizes[s]); if (thin.length) low.push({ model: r.model, colourway: r.colourway, missing: thin, left: r.total }); }
+    else if (r.total <= 2) low.push({ model: r.model, colourway: r.colourway, missing: [], left: r.total });
   }
+  const health = storeHealth();
   return {
-    days, kpis: {
+    days, unit, health, currency: "AUD", freeOver: SHOP.shipping.freeOver,
+    kpis: {
       revenue: sum(inRange), revenuePrev: sum(prev), orders: inRange.length, ordersPrev: prev.length,
       aov: inRange.length ? sum(inRange) / inRange.length : 0, units: units(inRange), unitsPrev: units(prev),
-      stockPairs: pairs, stockRetail: Math.round(retail), products: products.filter((p) => !p.hidden).length, hidden: products.filter((p) => p.hidden).length
+      stockPairs: pairs, stockRetail: Math.round(retail), products: products.filter((p) => !p.hidden).length, hidden: products.filter((p) => p.hidden).length,
+      colourways: rows.length, soldOut: out.length, allTimeOrders: orders.length, allTimeRevenue: sum(orders)
     },
-    series: [...byDay.values()], top: [...top.values()].sort((a, b) => b.units - a.units).slice(0, 8), sizeMix,
-    low: low.slice(0, 40), out: out.slice(0, 40), recent: orders.slice(-8).reverse(), currency: "AUD"
+    series: [...map.values()], top: [...top.values()].sort((a, b) => b.units - a.units).slice(0, 8), sizeMix, stockBySize,
+    categories: [...cats.values()].sort((a, b) => b.pairs - a.pairs),
+    stock: rows.map(({ product, ...r }) => ({ ...r, name: product?.name || null, category: product?.category || null, image: product?.image || "", hex: product?.hex || null })),
+    insights: buildInsights({ orders, rows, days, health, freeOver: SHOP.shipping.freeOver }),
+    low: low.slice(0, 40), out: out.slice(0, 40), recent: [...orders].sort((a, b) => String(b.when).localeCompare(String(a.when))).slice(0, 8)
   };
 }
 
@@ -96,8 +143,8 @@ export async function GET(request) {
     }
     if (a === "orders") return json({ orders: cleanOrders(await readOrders()).reverse() });
     if (a === "inventory") {
-      const inv = await readInventory();
-      return json({ rows: inv.rows.map((r) => ({ rowNumber: r.rowNumber, model: r.model, colourway: r.colourway, sizes: r.sizes, bulk: r.bulk, sized: Object.values(r.sizes).some((n) => n > 0) || r.bulk === 0 })), tab: SHOP.stockSheet.tab });
+      const [inv, products] = await Promise.all([readInventory(), allProducts({ fresh: true })]);
+      return json({ rows: linkRows(inv.rows, products).map(({ product, label, ...r }) => ({ ...r, product: product && { slug: product.slug, name: product.name, category: product.category, image: product.image, hidden: product.hidden, colour: product.colour, hex: product.hex } })), tab: SHOP.stockSheet.tab });
     }
     if (a === "products") return json({ products: (await allProducts({ fresh: true })).map(({ _row, ...p }) => p) });
     if (a === "customers") return json({ customers: (await listCustomers()).map(({ hash, google, row, ...c }) => ({ ...c, signIn: [hash && "password", google && "Google"].filter(Boolean).join(" + ") })) });

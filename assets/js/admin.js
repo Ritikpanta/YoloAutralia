@@ -26,7 +26,7 @@ function signInScreen(msg = "") {
       <p>Sign in with the Google account you were given admin access with.</p>
       <div data-o="g" class="adm-g"></div>
       <p class="adm-err" role="alert">${esc(msg)}</p>
-      ${cfg.ready ? "" : `<p class="adm-note">Admin sign-in isn't switched on yet. It needs SESSION_SECRET, GOOGLE_CLIENT_ID and ADMIN_EMAILS set on Vercel.</p>`}
+      ${cfg.ready ? "" : `<p class="adm-note">Admin sign-in isn't switched on yet. It needs SESSION_SECRET, GOOGLE_CLIENT_ID, ADMIN_EMAILS and GOOGLE_SERVICE_ACCOUNT_JSON set on Vercel, and the stock sheet shared with the service account.</p>`}
     </div>`;
   if (!cfg.google) return;
   const draw = () => {
@@ -67,8 +67,8 @@ function toast(t) { const el = root.querySelector(".adm-toast"); el.textContent 
 const head = (title, sub = "", right = "") => `<header class="adm-head"><div><h1>${title}</h1>${sub ? `<p>${sub}</p>` : ""}</div><div class="adm-head-r">${right}</div></header>`;
 
 // ---------------- charts (SVG, single series, hover tooltips) ----------------
-function barChart(points, { fmt = (v) => v, label = (p) => p.x, height = 220, title = "" } = {}) {
-  const W = 760, H = height, L = 52, R = 10, T = 12, B = 30;
+function barChart(points, { fmt = (v) => v, label = (p) => p.x, height = 220, title = "", width = 760 } = {}) {
+  const W = width, H = height, L = 52, R = 10, T = 12, B = 30;
   const max = Math.max(1, ...points.map((p) => p.y));
   const nice = (m) => { const e = Math.pow(10, Math.floor(Math.log10(m))); return Math.ceil(m / e / (m / e > 5 ? 2 : 1)) * e * (m / e > 5 ? 2 : 1); };
   const top = nice(max), n = points.length, slot = (W - L - R) / Math.max(1, n), bw = Math.max(2, Math.min(28, slot - 2));
@@ -100,39 +100,113 @@ function wireTips(scope) {
     });
   });
 }
-const delta = (now, prev) => {
-  if (!prev) return now ? `<span class="d up">new</span>` : "";
+const delta = (now, prev, unit = "") => {
+  if (!prev) return now ? `<span class="d up">new this period</span>` : `<span class="d">no change</span>`;
   const p = ((now - prev) / prev) * 100;
-  return `<span class="d ${p >= 0 ? "up" : "down"}">${p >= 0 ? "▲" : "▼"} ${Math.abs(p).toFixed(0)}% vs previous</span>`;
+  return `<span class="d ${p >= 0 ? "up" : "down"}">${p >= 0 ? "▲" : "▼"} ${Math.abs(p).toFixed(0)}% vs previous${unit}</span>`;
 };
+const LEVEL = { urgent: ["Act now", "urgent"], warn: ["This week", "warn"], tip: ["Idea", "tip"], ok: ["All good", "ok"] };
+const catName = (c) => CATS[c] || (c === "unlinked" ? "Not on the website" : c || "—");
+
+// shade for a stock count: 0 = empty, then lighter → darker
+function heat(n, max) {
+  if (!n) return `class="z"`;
+  const t = Math.min(1, n / Math.max(3, max));
+  return `style="--a:${(0.12 + t * 0.78).toFixed(2)}"${t > 0.55 ? ` class="dk"` : ""}`;
+}
+function stockMap(rows) {
+  const sized = rows.filter((r) => r.sized);
+  const max = Math.max(1, ...sized.flatMap((r) => SIZES.map((s) => r.sizes[s] || 0)));
+  const groups = new Map(); for (const r of sized) { if (!groups.has(r.model)) groups.set(r.model, []); groups.get(r.model).push(r); }
+  return `<div class="adm-heat-wrap"><table class="adm-heat"><thead><tr><th>Shoe</th>${SIZES.map((s) => `<th>EU ${s}</th>`).join("")}<th>Total</th></tr></thead><tbody>
+    ${[...groups.entries()].map(([m, list]) => list.map((r, i) => `<tr${i === 0 ? ` class="first"` : ""}>
+      <th scope="row">${i === 0 ? `<b>${esc(m)}</b>` : ""}<span>${r.hex ? `<i class="sw" style="background:${esc(r.hex)}"></i>` : ""}${esc(r.colourway)}</span></th>
+      ${SIZES.map((s) => `<td ${heat(r.sizes[s], max)} title="${esc(r.model)} ${esc(r.colourway)} EU ${s}: ${r.sizes[s] || 0} pair${r.sizes[s] === 1 ? "" : "s"}">${r.sizes[s] || "–"}</td>`).join("")}
+      <td class="tot">${r.total}</td></tr>`).join("")).join("")}
+  </tbody></table></div>
+  <p class="adm-legend"><span><i class="z"></i>none left</span><span><i style="--a:.25"></i>1–2</span><span><i style="--a:.55"></i>a few</span><span><i class="dk" style="--a:.9"></i>plenty</span></p>`;
+}
+function insightsList(list) {
+  return `<ul class="adm-ins">${list.map((i) => `<li class="${LEVEL[i.level][1]}">
+    <span class="lvl">${LEVEL[i.level][0]}</span>
+    <div><b>${esc(i.title)}</b><p>${esc(i.detail)}</p></div>
+    ${i.view ? `<button type="button" class="adm-btn sm" data-go="${i.view}">Open ${esc(NAV.find(([k]) => k === i.view)?.[1] || i.view)}</button>` : ""}</li>`).join("")}</ul>`;
+}
+function statusStrip(h) {
+  const chip = (ok, good, bad, warn) => `<li class="${ok === "warn" ? "warn" : ok ? "good" : "bad"}"><i></i>${ok === "warn" ? warn : ok ? good : bad}</li>`;
+  return `<ul class="adm-status" aria-label="Store status">
+    ${chip(h.payments ? (h.testMode ? "warn" : true) : false, "Payments live", "Payments not connected", "Payments in test mode")}
+    ${chip(h.webhook, "Orders recorded automatically", "Orders not recorded")}
+    ${chip(h.sheet, "Stock sheet connected", "Stock sheet not connected")}
+    ${chip(h.gst, "GST on receipts", "No GST on receipts")}
+  </ul>`;
+}
+function pairedBars(items) {
+  // sold share vs stock share per size, both as % so they compare
+  return `<ul class="adm-pair">${items.map((i) => `<li><span class="k">${esc(i.k)}</span>
+    <span class="bars"><span class="b sold" style="width:${i.a}%" title="${i.a.toFixed(0)}% of pairs sold"></span><span class="b stock" style="width:${i.b}%" title="${i.b.toFixed(0)}% of stock"></span></span>
+    <small>${i.a.toFixed(0)}% / ${i.b.toFixed(0)}%</small></li>`).join("")}</ul>
+    <p class="adm-legend"><span><i class="sold"></i>share of pairs sold</span><span><i class="stock"></i>share of stock on hand</span></p>`;
+}
 
 // ---------------- views ----------------
 let days = 30;
 async function overview(main) {
   const d = await api("dashboard", undefined, `&days=${days}`);
-  const k = d.kpis;
-  const series = d.series.map((s) => ({ x: s.day, y: s.revenue, orders: s.orders, short: new Date(s.day + "T00:00").toLocaleDateString("en-AU", { day: "numeric", month: "short" }) }));
-  main.innerHTML = head("Overview", "Sales from the Web Orders tab · stock from Master Inventory",
-    `<div class="adm-seg">${[7, 30, 90, 365].map((n) => `<button type="button" data-d="${n}" aria-pressed="${n === days}">${n === 365 ? "12 months" : n + " days"}</button>`).join("")}</div>`) + `
+  const k = d.kpis, h = d.health;
+  const per = { day: "day", week: "week", month: "month" }[d.unit];
+  const series = d.series.map((s) => {
+    const dt = new Date(s.key.length === 7 ? s.key + "-01T00:00" : s.key + "T00:00");
+    const short = d.unit === "month" ? dt.toLocaleDateString("en-AU", { month: "short" }) : dt.toLocaleDateString("en-AU", { day: "numeric", month: "short" });
+    return { x: s.key, y: s.revenue, orders: s.orders, short: d.unit === "week" ? "wk " + short : short };
+  });
+  const sizedStock = SIZES.reduce((n, s) => n + d.stockBySize[s], 0) || 1, sizedSold = SIZES.reduce((n, s) => n + (d.sizeMix[s] || 0), 0);
+  const period = days === 365 ? "12 months" : `${days} days`;
+  const noSalesWhy = !h.payments ? "Checkout isn't connected to Stripe yet, so nothing can be sold online. The first box above says what's needed."
+    : !h.webhook ? "Payments can go through, but without the webhook orders aren't written to the sheet, so they won't show here."
+    : h.testMode ? "The shop is in Stripe test mode. Test orders (card 4242 4242 4242 4242) will appear here." : "Paid orders appear here as soon as Stripe confirms them.";
+
+  main.innerHTML = head("Overview", `Last ${period} · sales from Web Orders, stock from Master Inventory · updated ${new Date().toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit" })}`,
+    `<div class="adm-seg">${[7, 30, 90, 365].map((n) => `<button type="button" data-d="${n}" aria-pressed="${n === days}">${n === 365 ? "12 months" : n + " days"}</button>`).join("")}</div>
+     <button class="adm-btn sm" type="button" data-a="refresh">Refresh</button>`) + `
+    ${statusStrip(h)}
     <section class="adm-kpis">
-      <div class="kpi"><span>Revenue</span><b>${aud(k.revenue)}</b>${delta(k.revenue, k.revenuePrev)}</div>
-      <div class="kpi"><span>Orders</span><b>${k.orders}</b>${delta(k.orders, k.ordersPrev)}</div>
-      <div class="kpi"><span>Average order</span><b>${aud(k.aov)}</b></div>
+      <div class="kpi"><span>Revenue</span><b>${aud(k.revenue)}</b>${delta(k.revenue, k.revenuePrev)}<small>incl. GST, before Stripe fees</small></div>
+      <div class="kpi"><span>Orders</span><b>${k.orders}</b>${delta(k.orders, k.ordersPrev)}<small>${k.allTimeOrders} all time</small></div>
+      <div class="kpi"><span>Average order</span><b>${k.orders ? aud(k.aov) : "—"}</b><small>free shipping from ${aud(d.freeOver)}</small></div>
       <div class="kpi"><span>Pairs sold</span><b>${k.units}</b>${delta(k.units, k.unitsPrev)}</div>
-      <div class="kpi"><span>Pairs in stock</span><b>${k.stockPairs}</b><small>${aud(k.stockRetail)} at today's prices</small></div>
-      <div class="kpi"><span>Products live</span><b>${k.products}</b><small>${k.hidden ? `${k.hidden} hidden` : "none hidden"}</small></div>
+      <div class="kpi"><span>Pairs in stock</span><b>${k.stockPairs}</b><small>worth ${aud(k.stockRetail)} at shop prices</small></div>
+      <div class="kpi ${k.soldOut ? "alert" : ""}"><span>Colourways sold out</span><b>${k.soldOut}</b><small>of ${k.colourways} · ${k.products} products live${k.hidden ? `, ${k.hidden} hidden` : ""}</small></div>
     </section>
-    <section class="adm-card"><h2>Revenue by day</h2>${k.orders ? barChart(series, { fmt: (v) => aud(v), label: (p) => `${p.short} · ${p.orders} order${p.orders === 1 ? "" : "s"}`, title: "Revenue by day" }) : `<p class="adm-empty">No web orders in this period yet.</p>`}</section>
+
+    <section class="adm-card"><h2>What needs attention <small>worked out from your orders, stock and settings</small></h2>${insightsList(d.insights)}</section>
+
+    <section class="adm-card"><h2>Revenue by ${per} <small>${k.orders ? `${aud(k.revenue)} from ${k.orders} order${k.orders === 1 ? "" : "s"}` : ""}</small></h2>
+      ${k.orders ? barChart(series, { fmt: (v) => aud(v), label: (p) => `${p.short} · ${p.orders} order${p.orders === 1 ? "" : "s"}`, title: `Revenue by ${per}` })
+        : `<div class="adm-emptybox"><b>No web orders in the last ${period}.</b><p>${noSalesWhy}</p></div>`}</section>
+
     <div class="adm-2">
-      <section class="adm-card"><h2>Best sellers</h2>${d.top.length ? hbars(d.top.map((t) => ({ k: t.label, v: t.units })), (v) => `${v} pair${v === 1 ? "" : "s"}`) : `<p class="adm-empty">Nothing sold in this period.</p>`}</section>
-      <section class="adm-card"><h2>Sizes sold</h2>${hbars(SIZES.map((s) => ({ k: "EU " + s, v: d.sizeMix[s] || 0 })), (v) => `${v}`)}</section>
+      <section class="adm-card"><h2>Pairs in stock by size</h2>
+        ${barChart(SIZES.map((s) => ({ x: "EU " + s, y: d.stockBySize[s], short: "EU " + s })), { fmt: (v) => Math.round(v), label: (p) => `${p.x} · ${p.y} pairs`, height: 230, width: 400, title: "Pairs in stock by size" })}
+        <p class="adm-help">Across ${d.stock.filter((r) => r.sized).length} colourways stocked by size.${d.stock.some((r) => !r.sized) ? ` ${d.stock.filter((r) => !r.sized).reduce((n, r) => n + r.total, 0)} more pairs are counted in Bulk only.` : ""}</p></section>
+      <section class="adm-card"><h2>Stock by category</h2>
+        ${hbars(d.categories.map((c) => ({ k: catName(c.category), v: c.pairs, note: c.value })), (v) => `${v} pairs`)}
+        <ul class="adm-mini">${d.categories.map((c) => `<li><span>${esc(catName(c.category))}</span><span>${c.colourways} colourway${c.colourways === 1 ? "" : "s"}</span><b>${aud(c.value)}</b></li>`).join("")}</ul></section>
     </div>
+
+    <section class="adm-card"><h2>Stock map <small>every colourway by size · hover a cell for details</small><button class="adm-btn sm push" type="button" data-go="inventory">Edit stock</button></h2>
+      ${stockMap(d.stock)}</section>
+
     <div class="adm-2">
-      <section class="adm-card"><h2>Out of stock <small>${d.out.length}</small></h2>${d.out.length ? `<ul class="adm-list">${d.out.map((o) => `<li>${esc(o.model)} <span>${esc(o.colourway)}</span></li>`).join("")}</ul>` : `<p class="adm-empty">Nothing is out of stock.</p>`}</section>
-      <section class="adm-card"><h2>Gaps in sizes <small>${d.low.length}</small></h2>${d.low.length ? `<ul class="adm-list">${d.low.map((o) => `<li>${esc(o.model)} <span>${esc(o.colourway)}</span><em>${o.missing.length ? "no EU " + o.missing.join(", ") : o.left + " left"}</em></li>`).join("")}</ul>` : `<p class="adm-empty">Every size is in stock.</p>`}</section>
+      <section class="adm-card"><h2>Best sellers <small>${period}</small></h2>${d.top.length ? hbars(d.top.map((t) => ({ k: t.label, v: t.units })), (v) => `${v} pair${v === 1 ? "" : "s"}`) : `<p class="adm-empty">Nothing sold in this period yet.</p>`}</section>
+      <section class="adm-card"><h2>Sizes: sold vs stocked</h2>${sizedSold ? pairedBars(SIZES.map((s) => ({ k: "EU " + s, a: (d.sizeMix[s] / sizedSold) * 100, b: (d.stockBySize[s] / sizedStock) * 100 })))
+        : `<p class="adm-empty">Once orders come in, this compares which sizes sell against which sizes you hold, so you know what to reorder.</p>`}</section>
     </div>
+
     <section class="adm-card"><h2>Latest orders</h2>${ordersTable(d.recent)}</section>`;
   main.querySelectorAll("[data-d]").forEach((b) => b.addEventListener("click", () => { days = +b.dataset.d; go("overview"); }));
+  main.querySelectorAll("[data-go]").forEach((b) => b.addEventListener("click", () => go(b.dataset.go)));
+  main.querySelector('[data-a="refresh"]').addEventListener("click", () => go("overview"));
   wireTips(main);
 }
 
@@ -155,14 +229,43 @@ async function orders(main) {
 async function inventory(main) {
   const d = await api("inventory"); inventoryRows = d.rows;
   const changes = new Map();
-  main.innerHTML = head("Inventory", `Edits go straight into the <b>${esc(d.tab)}</b> tab. Use Bulk for styles you don't track by size.`,
-    `<input class="adm-search" type="search" placeholder="Search model or colour…" aria-label="Search stock"><button class="adm-btn primary" type="button" data-a="review" disabled>Review changes</button>`) + `
-    <section class="adm-card"><div class="adm-table-wrap"><table class="adm-table adm-stock"><thead><tr><th>Model</th><th>Colourway</th>${SIZES.map((s) => `<th class="num">EU ${s}</th>`).join("")}<th class="num">Bulk</th><th class="num">Total</th></tr></thead>
-    <tbody>${d.rows.map((r) => `<tr data-row="${r.rowNumber}" data-q="${esc((r.model + " " + r.colourway).toLowerCase())}"><td><b>${esc(r.model)}</b></td><td>${esc(r.colourway)}</td>
-      ${SIZES.map((s) => `<td class="num"><input type="number" min="0" max="9999" step="1" inputmode="numeric" value="${r.sizes[s]}" data-size="${s}" aria-label="${esc(r.model)} ${esc(r.colourway)} EU ${s}"></td>`).join("")}
-      <td class="num"><input type="number" min="0" max="9999" step="1" inputmode="numeric" value="${r.bulk}" data-size="bulk" aria-label="${esc(r.model)} ${esc(r.colourway)} bulk"></td>
-      <td class="num tot">${SIZES.reduce((a, s) => a + r.sizes[s], 0) || r.bulk}</td></tr>`).join("")}</tbody></table></div></section>
+  const groups = new Map(); for (const r of d.rows) { if (!groups.has(r.model)) groups.set(r.model, []); groups.get(r.model).push(r); }
+  const problems = (r) => r.total === 0 ? "out" : r.sized && SIZES.some((s) => !r.sizes[s]) ? "gap" : "";
+  const thumb = (r) => r.product?.image ? `<img src="${esc(r.product.image)}" alt="" loading="lazy">` : `<span class="noimg">no photo</span>`;
+  const catOpts = [...new Set(d.rows.map((r) => r.product?.category || "unlinked"))];
+
+  main.innerHTML = head("Inventory", `${d.rows.length} colourways in ${groups.size} models · edits go straight into the <b>${esc(d.tab)}</b> tab. Use Bulk for styles you don't track by size.`,
+    `<input class="adm-search" type="search" placeholder="Search model or colour…" aria-label="Search stock">
+     <select class="adm-select" data-o="cat" aria-label="Filter"><option value="">All shoes</option><option value="!problems">Sold out or missing sizes</option>${catOpts.map((c) => `<option value="${esc(c)}">${esc(CATS[c] || (c === "unlinked" ? "Not on the website" : c))}</option>`).join("")}</select>
+     <button class="adm-btn sm" type="button" data-a="toggle">Expand all</button>
+     <button class="adm-btn primary" type="button" data-a="review" disabled>Review changes</button>`) + `
+    <section class="adm-groups">
+    ${[...groups.entries()].map(([model, list]) => {
+      const total = list.reduce((n, r) => n + r.total, 0), out = list.filter((r) => r.total === 0).length, gaps = list.filter((r) => problems(r) === "gap").length;
+      const names = [...new Set(list.map((r) => r.product?.name).filter(Boolean))];
+      const lead = list.find((r) => r.product?.image) || list[0];
+      return `<details class="adm-group" data-model="${esc(model.toLowerCase())}" data-cats="${esc([...new Set(list.map((r) => r.product?.category || "unlinked"))].join(" "))}" data-prob="${out || gaps ? 1 : 0}">
+        <summary>
+          <span class="thumb">${thumb(lead)}</span>
+          <span class="t"><b>${esc(model)}</b><small>${names.length ? esc(names.join(" · ")) : "Not linked to a website product"}${lead.product ? " · " + esc(CATS[lead.product.category] || lead.product.category) : ""}</small></span>
+          <span class="sw-row">${list.map((r) => `<i class="sw" style="background:${esc(r.product?.hex || "#ddd")}" title="${esc(r.colourway)}"></i>`).join("")}</span>
+          <span class="meta">${list.length} colour${list.length === 1 ? "" : "s"}</span>
+          <span class="meta"><b>${total}</b> pairs</span>
+          <span class="flags">${out ? `<span class="tag bad">${out} sold out</span>` : ""}${gaps ? `<span class="tag warn">${gaps} with size gaps</span>` : ""}${!out && !gaps ? `<span class="tag good">all sizes in</span>` : ""}</span>
+          <span class="chev" aria-hidden="true"></span>
+        </summary>
+        <div class="adm-table-wrap"><table class="adm-table adm-stock"><thead><tr><th>Shoe</th><th>Colourway</th>${SIZES.map((s) => `<th class="num">EU ${s}</th>`).join("")}<th class="num">Bulk</th><th class="num">Total</th></tr></thead>
+        <tbody>${list.map((r) => `<tr data-row="${r.rowNumber}" data-q="${esc((r.model + " " + r.colourway + " " + (r.product?.name || "")).toLowerCase())}" class="${problems(r)}">
+          <td class="shoe">${r.product ? `<a href="/product?m=${esc(r.product.slug)}" target="_blank" rel="noopener" title="Open on the website">${thumb(r)}<span><b>${esc(r.product.name)}</b><small>${r.product.hidden ? "hidden from shop" : "view in shop ↗"}</small></span></a>` : `${thumb(r)}<span><small>not on the website</small></span>`}</td>
+          <td><span class="cw">${r.product?.hex ? `<i class="sw" style="background:${esc(r.product.hex)}"></i>` : ""}${esc(r.colourway)}</span></td>
+          ${SIZES.map((s) => `<td class="num"><input type="number" min="0" max="9999" step="1" inputmode="numeric" value="${r.sizes[s]}" data-size="${s}" class="${r.sized && !r.sizes[s] ? "zero" : ""}" aria-label="${esc(r.model)} ${esc(r.colourway)} EU ${s}"></td>`).join("")}
+          <td class="num"><input type="number" min="0" max="9999" step="1" inputmode="numeric" value="${r.bulk}" data-size="bulk" aria-label="${esc(r.model)} ${esc(r.colourway)} bulk"></td>
+          <td class="num tot">${r.total}</td></tr>`).join("")}</tbody></table></div>
+      </details>`;
+    }).join("")}
+    </section>
     <dialog class="adm-dialog" data-o="dlg"></dialog>`;
+
   const btn = main.querySelector('[data-a="review"]');
   main.querySelectorAll("tbody input").forEach((inp) => inp.addEventListener("input", () => {
     const tr = inp.closest("tr"), r = inventoryRows.find((x) => x.rowNumber === +tr.dataset.row);
@@ -174,9 +277,30 @@ async function inventory(main) {
     tr.querySelector(".tot").textContent = vals.slice(0, 5).reduce((a, b) => a + b, 0) || vals[5];
     btn.disabled = !changes.size; btn.textContent = changes.size ? `Review ${changes.size} change${changes.size === 1 ? "" : "s"}` : "Review changes";
   }));
-  main.querySelector(".adm-search").addEventListener("input", (e) => {
-    const q = e.target.value.toLowerCase(); main.querySelectorAll("tbody tr").forEach((tr) => { tr.hidden = !tr.dataset.q.includes(q); });
+
+  // search + filter: a group shows if any of its rows match; matching groups open so you see the row
+  const search = main.querySelector(".adm-search"), cat = main.querySelector('[data-o="cat"]');
+  const apply = () => {
+    const q = search.value.trim().toLowerCase(), f = cat.value;
+    main.querySelectorAll(".adm-group").forEach((g) => {
+      let any = false;
+      g.querySelectorAll("tbody tr").forEach((tr) => {
+        const okQ = !q || tr.dataset.q.includes(q) || g.dataset.model.includes(q);
+        const okF = !f || (f === "!problems" ? tr.classList.contains("out") || tr.classList.contains("gap") : g.dataset.cats.split(" ").includes(f));
+        tr.hidden = !(okQ && okF); any ||= !tr.hidden;
+      });
+      g.hidden = !any;
+      if (q || f === "!problems") g.open = any;
+    });
+  };
+  search.addEventListener("input", apply); cat.addEventListener("change", apply);
+  const tog = main.querySelector('[data-a="toggle"]');
+  tog.addEventListener("click", () => {
+    const open = tog.textContent === "Expand all";
+    main.querySelectorAll(".adm-group:not([hidden])").forEach((g) => { g.open = open; });
+    tog.textContent = open ? "Collapse all" : "Expand all";
   });
+
   btn.addEventListener("click", () => {
     const dlg = main.querySelector('[data-o="dlg"]');
     dlg.innerHTML = `<h2>Save these stock changes?</h2><p>They'll be written to the Google Sheet now and the shop will use them within a minute.</p>

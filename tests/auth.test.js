@@ -148,3 +148,18 @@ test("admin product edits (sale price, hide) reach checkout", async () => {
   res = await checkout(new Request(ORIGIN + "/api/checkout", { method: "POST", body: JSON.stringify({ items: [{ slug: "odin", colour: "patent-tan", size: 41, qty: 1 }] }) }));
   assert.equal(res.status, 400);
 });
+
+test("admin overview: stock linked to products, charts data and suggestions", async () => {
+  const c = cookieOf(await admin.POST(post("/api/admin?a=login", { credential: idToken("boss@yolo.example") })));
+  const d = await (await admin.GET(get("/api/admin?a=dashboard&days=90", c))).json();
+  assert.equal(d.unit, "week");
+  assert.equal(d.stockBySize[39], 1); assert.equal(d.stockBySize[43], 1); assert.equal(d.stockBySize[41], 2);
+  assert.equal(d.stock.length, 2); assert.equal(d.stock[0].total, 4);
+  assert.ok(d.health.payments && d.health.testMode && !d.health.webhook);
+  assert.ok(d.insights.some((i) => i.level === "urgent" && /won't be recorded/.test(i.title)));
+  assert.ok(d.insights.some((i) => /test mode/.test(i.title)));
+  const y = await (await admin.GET(get("/api/admin?a=dashboard&days=365", c))).json();
+  assert.equal(y.unit, "month"); assert.ok(y.series.length >= 12 && y.series.length <= 13);
+  const inv = await (await admin.GET(get("/api/admin?a=inventory", c))).json();
+  assert.equal(inv.rows.length, 2); assert.ok("product" in inv.rows[0] && "total" in inv.rows[0]);
+});
