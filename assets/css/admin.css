@@ -234,3 +234,59 @@ button, input, select, textarea { font: inherit; color: inherit; }
   .adm-group .sw-row, .adm-group .meta:first-of-type { display: none; }
   .adm-group .meta, .adm-group .flags { grid-column: 2; justify-content: flex-start; }
 }
+
+/* command bar (Inventory): Discord-style stock commands */
+.adm-cmd { background: #111113; color: #e8e8ea; border-radius: 18px; padding: 14px 16px 10px; display: grid; gap: 10px; }
+.adm-cmd-top { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; align-items: baseline; }
+.adm-cmd-top b { font: 700 15px var(--head); color: #fff; }
+.adm-cmd-top small { color: #8d8d95; font-size: 12px; }
+.adm-cmd kbd, .adm-cmd-help kbd { font: 600 11px/1 ui-monospace, Menlo, monospace; padding: 3px 6px; border-radius: 5px; background: rgba(255,255,255,.1); border: 1px solid rgba(255,255,255,.15); }
+.adm-cmd code { font: 13px ui-monospace, Menlo, Consolas, monospace; background: rgba(255,255,255,.08); padding: 1px 6px; border-radius: 5px; }
+.adm-cmd-log { list-style: none; margin: 0; padding: 4px 2px; max-height: 260px; overflow: auto; display: grid; gap: 10px; align-content: start; scrollbar-color: #3a3a40 transparent; }
+.adm-cmd-log > li { display: grid; grid-template-columns: 28px 1fr; column-gap: 10px; font-size: 14px; line-height: 1.45; }
+.adm-cmd-log > li::before { content: ""; grid-row: span 2; width: 28px; height: 28px; border-radius: 50%; background: #2c2c31; }
+.adm-cmd-log > li.bot::before { background: #fff url("/assets/img/favicon.svg") center/18px no-repeat; }
+.adm-cmd-log .who { font-weight: 700; font-size: 13px; color: #fff; }
+.adm-cmd-log .bot .who { color: #c9c9ff; }
+.adm-cmd-log .bot .who::after { content: "BOT"; margin-left: 6px; font-size: 9px; padding: 1px 4px; border-radius: 3px; background: #5865f2; color: #fff; vertical-align: 1px; }
+.adm-cmd-log .body { color: #d6d6da; }
+.adm-cmd-log .body ul { list-style: none; margin: 4px 0; padding: 0; display: grid; gap: 2px; }
+.adm-cmd-log .body small { display: block; color: #8d8d95; font-size: 12px; margin-top: 2px; }
+.adm-cmd-log .ok .body { border-left: 3px solid #3ba55d; padding-left: 10px; }
+.adm-cmd-log .err .body { border-left: 3px solid #ed4245; padding-left: 10px; color: #ffb4b4; }
+.adm-cmd-log .stock .sizes { display: inline-flex; gap: 4px; margin: 0 6px; flex-wrap: wrap; }
+.adm-cmd-log .stock .sizes i { font-style: normal; font-size: 11px; color: #8d8d95; background: rgba(255,255,255,.06); border-radius: 5px; padding: 1px 6px; }
+.adm-cmd-log .stock .sizes i b { color: #fff; margin-left: 4px; }
+.adm-cmd-log .stock .sizes i.z b { color: #ed4245; }
+.adm-cmd-bar { position: relative; display: flex; align-items: center; gap: 8px; background: #26262b; border-radius: 12px; padding: 6px 6px 6px 14px; }
+.adm-cmd-bar:focus-within { box-shadow: 0 0 0 2px #fff; }
+.adm-cmd-bar.busy { opacity: .6; pointer-events: none; }
+.adm-cmd-bar .slash { font: 700 18px ui-monospace, Menlo, monospace; color: #8d8d95; }
+.adm-cmd-bar input { flex: 1; background: none; border: 0; color: #fff; font: 15px ui-monospace, Menlo, Consolas, monospace; padding: 8px 0; outline: none; }
+.adm-cmd-bar input::placeholder { color: #6b6b73; }
+.adm-cmd-i { width: 32px; height: 32px; flex: none; border-radius: 50%; border: 1.5px solid #8d8d95; background: none; color: #fff; font: italic 700 15px Georgia, serif; cursor: pointer; }
+.adm-cmd-i:hover { background: #fff; color: #111; border-color: #fff; }
+.adm-cmd-go { min-height: 34px; padding: 6px 16px; border-radius: 9px; border: 0; background: #fff; color: #111; font-weight: 700; cursor: pointer; }
+.adm-cmd-sug { position: absolute; left: 0; right: 0; bottom: calc(100% + 6px); list-style: none; margin: 0; padding: 6px; background: #1c1c20; border: 1px solid #34343a; border-radius: 12px; box-shadow: 0 16px 40px -10px rgba(0,0,0,.6); z-index: 5; max-height: 300px; overflow: auto; }
+.adm-cmd-sug li { display: flex; gap: 12px; justify-content: space-between; align-items: baseline; padding: 7px 10px; border-radius: 8px; cursor: pointer; font-size: 14px; }
+.adm-cmd-sug li span { color: #8d8d95; font: 12px ui-monospace, Menlo, monospace; text-align: right; }
+.adm-cmd-sug li[aria-selected="true"], .adm-cmd-sug li:hover { background: #2f2f36; }
+.adm-cmd-preview { margin: 0; min-height: 18px; font-size: 12.5px; color: #9fd8ae; }
+.adm-cmd-preview.err { color: #ff9c9c; }
+.adm-stock tr.flash td { animation: cmdflash 1.6s ease-out; }
+@keyframes cmdflash { from { background: #fff3b0; } to { background: transparent; } }
+
+/* command help dialog */
+.adm-cmd-help { width: min(720px, 94vw); max-height: 86vh; }
+.adm-cmd-help-head { display: flex; justify-content: space-between; align-items: center; }
+.adm-cmd-help p { color: var(--ink-2); margin: 6px 0 10px; font-size: 14px; }
+.adm-cmd-help h3 { font: 700 14px var(--head); margin: 16px 0 0; }
+.adm-cmd-help code { font: 13px ui-monospace, Menlo, Consolas, monospace; background: var(--bg); padding: 1px 6px; border-radius: 5px; }
+.adm-cmd-help kbd { background: var(--bg); border-color: var(--line); }
+.adm-cmd-help dl { margin: 8px 0 0; display: grid; gap: 12px; }
+.adm-cmd-help dl > div { border-top: 1px solid var(--line); padding-top: 10px; }
+.adm-cmd-help dt small { display: block; color: var(--ink-3); font-size: 12px; margin-top: 2px; }
+.adm-cmd-help dd { margin: 4px 0 0; font-size: 14px; color: var(--ink-2); }
+.adm-cmd-help .ex { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.adm-cmd-help .ex button { font: 12.5px ui-monospace, Menlo, monospace; border: 1px solid var(--line); background: var(--card); border-radius: 8px; padding: 4px 8px; cursor: pointer; }
+.adm-cmd-help .ex button:hover { border-color: var(--ink); }

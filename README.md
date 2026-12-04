@@ -56,6 +56,14 @@ Redeploy after adding the variables. Buy with Stripe's test card `4242 4242 4242
 - **Homepage best seller:** `assets/js/config.js` → `offer.slug`.
 - **Products:** regenerate `lib/catalog.js` with `scripts/build_data.py` (ask Claude), or edit it carefully. Each colourway's `sheet` must match a Master Inventory row.
 
+## Stock commands (admin → Inventory)
+The dark **# stock** box at the top of Inventory takes one-line commands, Discord style, and saves straight to Master Inventory (every change is in the Activity log). Click **i** for the full list.
+- `/add 3 axel brown 42` · `/add 2 polo patent black 40 41 42` · `/add axel brown 40x2 41x3` · `/add 5 vista bulk` · `/add 4 duke black 42 @75`
+- `/sell odin matte brown 41` (or `/remove`) · `/set 4 monaco black 42` · `/rate 75 axel brown` (Retail (AUD) column)
+- `/new Duke / Patent Tan 40x2 41 @70` adds a row (copies formats and formulas from the row above) · `/check axel` · `/low` · `/undo`
+
+Parsing lives in `lib/stock-command.js` (tested in `tests/stock-command.test.js`); the server applies changes to the sheet's current numbers (`api/admin.js`, `a=stock-cmd`), so a web sale in between is never overwritten.
+
 ## Known limits
 - Stock is checked when checkout opens and deducted after payment. Two people buying the last pair within the same minute can still oversell; the Web Orders tab marks it `OVERSOLD` so you can refund one.
 - Product gallery photos (after the first) load from theyolobrand.com. Main photos are hosted here with backgrounds removed.

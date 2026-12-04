@@ -4,7 +4,7 @@
 //   POST login {credential} | logout | inventory {changes:[{rowNumber,size,value}]} | product {product, hidden}
 import { ADMIN_COOKIE, authConfigured, makeSession, adminFrom, cookie, clearCookie, sameOrigin, verifyGoogleIdToken, isAdminEmail,
   adminEmails, tooManyTries, noteTry } from "../lib/auth.js";
-import { sheetsConfigured, readInventory, readOrders, setInventoryCells, readTab, appendRows, ensureTab } from "../lib/sheets.js";
+import { sheetsConfigured, readInventory, readOrders, setInventoryCells, readTab, appendRows, ensureTab, insertInventoryRow } from "../lib/sheets.js";
 import { allProducts, cleanProduct, saveProduct } from "../lib/catalog-live.js";
 import { listCustomers, findCustomer, saveCustomer } from "../lib/customers.js";
 import { hashPassword } from "../lib/auth.js";
@@ -80,7 +80,7 @@ function linkRows(invRows, products) {
     const sized = Object.values(r.sizes).some((n) => n > 0) || r.bulk === 0;
     const total = sized ? SIZES.reduce((a, s) => a + (r.sizes[s] || 0), 0) : r.bulk;
     const price = prod ? (Number(prod.sale) > 0 ? Number(prod.sale) : Number(prod.price) || 0) : 0;
-    return { rowNumber: r.rowNumber, model: r.model, colourway: r.colourway, sizes: r.sizes, bulk: r.bulk, sized, total,
+    return { rowNumber: r.rowNumber, model: r.model, colourway: r.colourway, sizes: r.sizes, bulk: r.bulk, sized, total, retail: r.retail, sheetCategory: r.category,
       label: `${r.model} ${r.colourway}`, price, live: Boolean(prod && !prod.hidden),
       product: prod ? { slug: prod.slug, name: prod.name, category: prod.category, image: prod.cutout || prod.images?.[0] || "", hidden: Boolean(prod.hidden),
         colour: colour ? colour.name : null, hex: colour?.hex || null, saleLabel: (prod.name + (colour ? " " + colour.name : "")).toLowerCase() } : null };
@@ -157,6 +157,76 @@ async function dashboard(days) {
   };
 }
 
+// The command bar (/add 3 axel brown 42). The page parses the text; here every change is applied to the numbers in the
+// sheet right now (not the ones the page saw), so a web sale in between is never overwritten.
+//   { text, ops:[{rowNumber, model, colourway, size: 39..43|"bulk", mode:"add"|"set", value}], rate:{rowNumber, model, colourway, value}, newRow }
+class CmdError extends Error {}
+async function stockCommand(admin, b) {
+  const text = String(b.text || "").slice(0, 300);
+  const inv = await readInventory();
+  const find = (ref) => {
+    const byNum = inv.rows.find((r) => r.rowNumber === Number(ref?.rowNumber));
+    if (byNum && same(byNum.model, ref.model) && same(byNum.colourway, ref.colourway)) return byNum;
+    const byName = inv.rows.find((r) => same(r.model, ref?.model) && same(r.colourway, ref?.colourway));
+    if (!byName) throw new CmdError(`${ref?.model} / ${ref?.colourway} isn't in Master Inventory any more. Refresh the page.`);
+    return byName;
+  };
+  const summary = (r) => ({ rowNumber: r.rowNumber, model: r.model, colourway: r.colourway, sizes: r.sizes, bulk: r.bulk, retail: r.retail });
+
+  if (b.newRow) {
+    const n = b.newRow, clean = (v) => String(v || "").trim().slice(0, 60);
+    const f = { model: clean(n.model), colourway: clean(n.colourway), base: clean(n.base), category: clean(n.category),
+      sizes: Object.fromEntries(SIZES.map((s) => [s, Math.floor(Number(n.sizes?.[s]) || 0)])), bulk: Math.floor(Number(n.bulk) || 0),
+      retail: Number(n.retail) > 0 ? Math.round(Number(n.retail) * 100) / 100 : null };
+    if (!f.model || !f.colourway) throw new CmdError("A new row needs a shoe name and a colour.");
+    if ([...Object.values(f.sizes), f.bulk].some((v) => v < 0 || v > 9999) || (f.retail && f.retail > 99999)) throw new CmdError("One of the numbers isn't valid.");
+    if (inv.rows.some((r) => same(r.model, f.model) && same(r.colourway, f.colourway))) throw new CmdError(`${f.model} / ${f.colourway} is already in the sheet.`);
+    if (inv.rows.length < 2) throw new CmdError("Master Inventory needs at least two rows before rows can be added here.");
+    const lastData = inv.rows[inv.rows.length - 1].rowNumber;
+    const sameModel = inv.rows.filter((r) => same(r.model, f.model)), sameCat = inv.rows.filter((r) => same(r.category, f.category));
+    let after = (sameModel.at(-1) || sameCat.at(-1) || inv.rows.at(-1)).rowNumber;
+    if (after >= lastData) after = lastData - 1; // stay inside the TOTAL row's SUM range
+    const rowNumber = await insertInventoryRow(after, f);
+    const sizesTxt = SIZES.filter((s) => f.sizes[s]).map((s) => `EU${s}×${f.sizes[s]}`).join(", ") || (f.bulk ? `Bulk ${f.bulk}` : "no stock yet");
+    await audit(admin, "Stock command", `${text} → added row ${rowNumber}: ${f.model} / ${f.colourway} (${f.category}) ${sizesTxt}${f.retail ? ` @ A$${f.retail}` : ""}`);
+    return { ok: true, added: { ...f, rowNumber }, reload: true };
+  }
+
+  const cells = [], lines = [], changes = [], touched = new Map();
+  const ops = Array.isArray(b.ops) ? b.ops.slice(0, 20) : [];
+  for (const o of ops) {
+    const row = find(o); touched.set(row.rowNumber, row);
+    const bulk = o.size === "bulk", size = Number(o.size);
+    if (!bulk && !SIZES.includes(size)) throw new CmdError(`EU ${o.size} isn't a size column.`);
+    const col = bulk ? inv.cols.bulk : inv.cols[size];
+    if (col == null || col < 0) throw new CmdError("There's no Bulk column in the sheet.");
+    const v = Math.floor(Number(o.value));
+    if (!Number.isFinite(v) || Math.abs(v) > 9999) throw new CmdError("One of the numbers isn't valid.");
+    const before = bulk ? row.bulk : row.sizes[size];
+    const after = o.mode === "set" ? v : before + v;
+    const name = `${row.model} / ${row.colourway} ${bulk ? "Bulk" : "EU" + size}`;
+    if (after < 0) throw new CmdError(`Only ${before} left in ${name}, so you can't take ${-v}. Nothing was changed.`);
+    if (after > 9999) throw new CmdError("That would be more than 9999 pairs.");
+    if (bulk) row.bulk = after; else row.sizes[size] = after;
+    if (after !== before) { cells.push({ rowNumber: row.rowNumber, col, value: after }); lines.push(`${name}: ${before} → ${after}`); }
+    changes.push({ label: name, before, after, rowNumber: row.rowNumber, model: row.model, colourway: row.colourway, size: o.size });
+  }
+  let rate = null;
+  if (b.rate) {
+    const row = find(b.rate); touched.set(row.rowNumber, row);
+    const v = Math.round(Number(b.rate.value) * 100) / 100;
+    if (!(v > 0 && v < 100000)) throw new CmdError("That rate isn't valid.");
+    if (inv.cols.retail < 0) throw new CmdError("There's no Retail (AUD) column in the sheet.");
+    rate = { label: `${row.model} / ${row.colourway}`, before: row.retail, after: v, rowNumber: row.rowNumber, model: row.model, colourway: row.colourway };
+    if (v !== row.retail) { cells.push({ rowNumber: row.rowNumber, col: inv.cols.retail, value: v }); lines.push(`${rate.label} rate: A$${row.retail} → A$${v}`); }
+    row.retail = v;
+  }
+  if (!ops.length && !b.rate) throw new CmdError("Nothing to change.");
+  await setInventoryCells(cells);
+  if (lines.length) await audit(admin, "Stock command", `${text} → ${lines.join("; ")}`);
+  return { ok: true, changes, rate, rows: [...touched.values()].map(summary) };
+}
+
 export async function GET(request) {
   const a = new URL(request.url).searchParams.get("a");
   if (a === "config") return json({ google: process.env.GOOGLE_CLIENT_ID || null, ready: authConfigured() && sheetsConfigured() && adminEmails().length > 0 });
@@ -171,7 +241,8 @@ export async function GET(request) {
     if (a === "orders") return json({ orders: cleanOrders(await readOrders()).reverse() });
     if (a === "inventory") {
       const [inv, products] = await Promise.all([readInventory(), allProducts({ fresh: true })]);
-      return json({ rows: linkRows(inv.rows, products).map(({ product, label, ...r }) => ({ ...r, product: product && { slug: product.slug, name: product.name, category: product.category, image: product.image, hidden: product.hidden, colour: product.colour, hex: product.hex } })), tab: SHOP.stockSheet.tab });
+      return json({ rows: linkRows(inv.rows, products).map(({ product, label, ...r }) => ({ ...r, product: product && { slug: product.slug, name: product.name, category: product.category, image: product.image, hidden: product.hidden, colour: product.colour, hex: product.hex } })), tab: SHOP.stockSheet.tab,
+        categories: [...new Set(inv.rows.map((r) => r.category).filter(Boolean))] });
     }
     if (a === "products") return json({ products: (await allProducts({ fresh: true })).map(({ _row, ...p }) => p) });
     if (a === "customers") return json({ customers: (await listCustomers()).map(({ hash, google, row, ...c }) => ({ ...c, signIn: [hash && "password", google && "Google"].filter(Boolean).join(" + ") })) });
@@ -218,6 +289,7 @@ export async function POST(request) {
       if (lines.length) await audit(admin, "Stock updated", lines.join("; "));
       return json({ ok: true, changed: lines.length });
     }
+    if (a === "stock-cmd") return json(await stockCommand(admin, b));
     if (a === "customer-reset") {
       // a customer forgot their password: set a one-off temporary one for the admin to pass on
       const c = await findCustomer(b.email);
@@ -249,6 +321,7 @@ export async function POST(request) {
       return json({ ok: true, product: { ...product, hidden } });
     }
   } catch (e) {
+    if (e instanceof CmdError) return json({ error: e.message }, 400);
     console.error("admin POST", a, e);
     return json({ error: "Couldn't save to the stock sheet. Nothing was changed; try again in a minute." }, 503);
   }

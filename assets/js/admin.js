@@ -1,6 +1,7 @@
 /* YOLO store admin (/yolo-admin). Google sign-in for listed admin emails only; every request is checked on the
    server (api/admin.js). Reads and writes the Yolo_StockRecord Google Sheet: Master Inventory (stock), Web Orders
    (sales), Website Products (product edits), Customers, Admin Log. */
+import { parseCommand, suggest, describe, COMMANDS, SIZES as CMD_SIZES } from "/lib/stock-command.js?v=1";
 const root = document.getElementById("admin-root");
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const aud = (n, dp = 0) => "A$" + Number(n || 0).toLocaleString("en-AU", { minimumFractionDigits: dp, maximumFractionDigits: dp });
@@ -239,6 +240,7 @@ async function inventory(main) {
      <select class="adm-select" data-o="cat" aria-label="Filter"><option value="">All shoes</option><option value="!problems">Sold out or missing sizes</option>${catOpts.map((c) => `<option value="${esc(c)}">${esc(CATS[c] || (c === "unlinked" ? "Not on the website" : c))}</option>`).join("")}</select>
      <button class="adm-btn sm" type="button" data-a="toggle">Expand all</button>
      <button class="adm-btn primary" type="button" data-a="review" disabled>Review changes</button>`) + `
+    ${cmdConsoleHtml()}
     <section class="adm-groups">
     ${[...groups.entries()].map(([model, list]) => {
       const total = list.reduce((n, r) => n + r.total, 0), out = list.filter((r) => r.total === 0).length, gaps = list.filter((r) => problems(r) === "gap").length;
@@ -267,7 +269,8 @@ async function inventory(main) {
     <dialog class="adm-dialog" data-o="dlg"></dialog>`;
 
   const btn = main.querySelector('[data-a="review"]');
-  main.querySelectorAll("tbody input").forEach((inp) => inp.addEventListener("input", () => {
+  const refreshBtn = () => { btn.disabled = !changes.size; btn.textContent = changes.size ? `Review ${changes.size} change${changes.size === 1 ? "" : "s"}` : "Review changes"; };
+  main.querySelectorAll(".adm-groups tbody input").forEach((inp) => inp.addEventListener("input", () => {
     const tr = inp.closest("tr"), r = inventoryRows.find((x) => x.rowNumber === +tr.dataset.row);
     const size = inp.dataset.size, before = size === "bulk" ? r.bulk : r.sizes[size], v = Math.max(0, Math.floor(+inp.value || 0));
     const key = `${r.rowNumber}:${size}`;
@@ -275,8 +278,28 @@ async function inventory(main) {
     inp.classList.toggle("changed", v !== before);
     const vals = [...tr.querySelectorAll("input")].map((i) => Math.max(0, Math.floor(+i.value || 0)));
     tr.querySelector(".tot").textContent = vals.slice(0, 5).reduce((a, b) => a + b, 0) || vals[5];
-    btn.disabled = !changes.size; btn.textContent = changes.size ? `Review ${changes.size} change${changes.size === 1 ? "" : "s"}` : "Review changes";
+    refreshBtn();
   }));
+
+  // a command changed these rows on the server: show the new numbers in the table without reloading
+  const applyRows = (list) => {
+    let dropped = 0;
+    for (const u of list) {
+      const r = inventoryRows.find((x) => x.rowNumber === u.rowNumber); if (!r) continue;
+      Object.assign(r, { sizes: u.sizes, bulk: u.bulk, retail: u.retail });
+      r.sized = Object.values(r.sizes).some((n) => n > 0) || r.bulk === 0;
+      r.total = r.sized ? SIZES.reduce((n, s) => n + (r.sizes[s] || 0), 0) : r.bulk;
+      for (const k of [...changes.keys()]) if (k.startsWith(r.rowNumber + ":")) { changes.delete(k); dropped++; }
+      const tr = main.querySelector(`.adm-groups tr[data-row="${r.rowNumber}"]`); if (!tr) continue;
+      tr.querySelectorAll("input").forEach((i) => { const s = i.dataset.size; i.value = s === "bulk" ? r.bulk : r.sizes[s]; i.classList.remove("changed"); i.classList.toggle("zero", s !== "bulk" && r.sized && !r.sizes[s]); });
+      tr.querySelector(".tot").textContent = r.total;
+      tr.className = problems(r);
+      tr.classList.add("flash"); setTimeout(() => tr.classList.remove("flash"), 1600);
+    }
+    refreshBtn();
+    return dropped;
+  };
+  wireCmdConsole(main, { applyRows, pending: () => changes.size, categories: d.categories || [] });
 
   // search + filter: a group shows if any of its rows match; matching groups open so you see the row
   const search = main.querySelector(".adm-search"), cat = main.querySelector('[data-o="cat"]');
@@ -315,6 +338,154 @@ async function inventory(main) {
     };
   });
 }
+
+// ---------------- command bar (Inventory) ----------------
+// Type "/add 3 axel brown 42" instead of editing cells. Parsing: lib/stock-command.js. Saving: api/admin.js a=stock-cmd.
+const cmdLog = [], cmdHistory = [];
+let lastUndo = null, slashKeyWired = false;
+try { cmdHistory.push(...JSON.parse(localStorage.getItem("yolo-cmd-history") || "[]").slice(-50)); } catch {}
+const cmdMsgHtml = (m) => `<li class="${m.who} ${m.kind || ""}"><span class="who">${m.who === "you" ? esc(me?.name?.split(" ")[0] || "You") : "Stock bot"}</span>
+  <div class="body">${m.html}</div></li>`;
+function cmdConsoleHtml() {
+  const intro = `Type a command and press Enter, e.g. <code>/add 3 axel brown 42</code> or <code>/sell polo black 41</code>. Click <b>i</b> for every command.`;
+  return `<section class="adm-cmd" aria-label="Stock commands">
+    <div class="adm-cmd-top"><b># stock</b><small>Changes save to ${esc(SHEET_TAB)} straight away · <kbd>/</kbd> to focus · <kbd>↑</kbd> last command</small></div>
+    <ol class="adm-cmd-log" role="log" aria-live="polite">${cmdLog.length ? cmdLog.map(cmdMsgHtml).join("") : `<li class="bot info"><span class="who">Stock bot</span><div class="body">${intro}</div></li>`}</ol>
+    <form class="adm-cmd-bar" autocomplete="off">
+      <ul class="adm-cmd-sug" role="listbox" id="cmd-sug" hidden></ul>
+      <span class="slash" aria-hidden="true">/</span>
+      <input type="text" name="cmd" spellcheck="false" placeholder="add 3 axel brown 42" aria-label="Stock command" aria-autocomplete="list" aria-controls="cmd-sug" maxlength="300">
+      <button type="button" class="adm-cmd-i" data-a="help" aria-label="Command help" title="Commands">i</button>
+      <button type="submit" class="adm-cmd-go" aria-label="Run command">Send</button>
+    </form>
+    <p class="adm-cmd-preview" aria-live="polite"></p>
+    <dialog class="adm-dialog adm-cmd-help" data-o="cmdhelp"></dialog>
+  </section>`;
+}
+const SHEET_TAB = "Master Inventory";
+
+function wireCmdConsole(main, { applyRows, pending, categories }) {
+  const box = main.querySelector(".adm-cmd"), log = box.querySelector(".adm-cmd-log"), form = box.querySelector("form"), input = form.cmd;
+  const list = box.querySelector(".adm-cmd-sug"), preview = box.querySelector(".adm-cmd-preview"), help = box.querySelector('[data-o="cmdhelp"]');
+  const rows = () => inventoryRows.map((r) => ({ ...r, category: r.sheetCategory }));
+  const scroll = () => { log.scrollTop = log.scrollHeight; };
+  const say = (who, html, kind = "") => {
+    if (!cmdLog.length) log.innerHTML = "";
+    const m = { who, html, kind }; cmdLog.push(m); if (cmdLog.length > 80) cmdLog.shift();
+    log.insertAdjacentHTML("beforeend", cmdMsgHtml(m)); scroll();
+  };
+  const bot = (html, kind) => say("bot", html, kind);
+  scroll();
+
+  const stockLine = (r) => `<b>${esc(r.model)} / ${esc(r.colourway)}</b> <span class="sizes">${
+    (Object.values(r.sizes).some((n) => n > 0) || !r.bulk) ? CMD_SIZES.map((s) => `<i class="${r.sizes[s] ? "" : "z"}">${s}<b>${r.sizes[s] || 0}</b></i>`).join("") : `<i>Bulk<b>${r.bulk}</b></i>`
+  }</span> <small>${r.retail ? "A$" + r.retail : ""}</small>`;
+  const resultHtml = (res) => `<ul>${res.changes.map((c) => `<li>${esc(c.label)}: ${c.before} → <b>${c.after}</b></li>`).join("")}${res.rate ? `<li>${esc(res.rate.label)} rate: A$${res.rate.before} → <b>A$${res.rate.after}</b></li>` : ""}</ul>`;
+
+  // ---- help (the i button) ----
+  const openHelp = () => {
+    help.innerHTML = `<div class="adm-cmd-help-head"><h2>Stock commands</h2><button type="button" class="adm-x" data-x="close" aria-label="Close">×</button></div>
+      <p>Start with <code>/</code> (or <code>,</code> <code>!</code> or nothing). Shoe and colour can be short (<code>pat blk</code> for Patent Black). Qty comes first and counts per size. Every change is saved to the sheet and the Activity log.</p>
+      <dl>${COMMANDS.map((c) => `<div><dt><code>/${esc(c.syntax)}</code>${c.aliases.some((a) => a.length > 1) ? `<small>also ${c.aliases.filter((a) => a.length > 1).map((a) => "/" + esc(a)).join(", ")}</small>` : ""}</dt>
+        <dd>${esc(c.about)}<span class="ex">${c.examples.map((e) => `<button type="button" data-ex="${esc("/" + e)}">/${esc(e)}</button>`).join("")}</span></dd></div>`).join("")}</dl>
+      <h3>Sizes</h3><p><code>42</code> one size · <code>40 41 42</code> each gets the qty · <code>40x2 41x3</code> different qty per size · <code>all</code> every size · <code>bulk</code> for shoes not tracked by size.</p>
+      <h3>Rate</h3><p><code>@75</code> on add, or <code>/rate 75 …</code>, sets <b>Retail (AUD)</b> in Master Inventory (it drives Stock Value). The price customers pay on the website is changed in Products.</p>
+      <h3>Keys</h3><p><kbd>/</kbd> jump to the command box · <kbd>Tab</kbd> or <kbd>Enter</kbd> pick a suggestion · <kbd>↑</kbd> <kbd>↓</kbd> earlier commands · <kbd>Esc</kbd> close suggestions.</p>`;
+    help.showModal();
+    help.querySelector('[data-x="close"]').onclick = () => help.close();
+    help.querySelectorAll("[data-ex]").forEach((b) => { b.onclick = () => { help.close(); input.value = b.dataset.ex.replace(/ (\d+ )?$/, " "); input.focus(); update(); }; });
+  };
+  box.querySelector('[data-a="help"]').addEventListener("click", openHelp);
+
+  // ---- suggestions + live preview ----
+  let sug = [], active = -1, histAt = cmdHistory.length;
+  const draw = () => {
+    list.hidden = !sug.length;
+    list.innerHTML = sug.map((s, i) => `<li role="option" id="cmd-o${i}" aria-selected="${i === active}" data-i="${i}"><b>${esc(s.title)}</b><span>${esc(s.hint)}</span></li>`).join("");
+    input.setAttribute("aria-expanded", String(!!sug.length));
+    if (active >= 0) input.setAttribute("aria-activedescendant", "cmd-o" + active); else input.removeAttribute("aria-activedescendant");
+  };
+  const update = () => {
+    const v = input.value;
+    sug = v.trim() ? suggest(v, rows()) : []; active = sug.length && !/\s$/.test(v) ? 0 : -1;
+    if (sug.length === 1 && sug[0].insert.trim() === v.trim()) sug = [];
+    draw();
+    const p = v.trim().length > 3 ? parseCommand(v, rows(), { categories }) : null;
+    preview.className = "adm-cmd-preview" + (p?.error ? " err" : "");
+    preview.textContent = !p ? "" : p.error ? p.error + (p.choices ? " " + p.choices.join(" · ") : "")
+      : ["add", "remove", "set", "rate", "new"].includes(p.cmd) ? "Enter to save: " + describe(p) : "";
+  };
+  const pick = (i) => { if (!sug[i]) return; input.value = sug[i].insert; update(); input.focus(); };
+  input.addEventListener("input", () => { histAt = cmdHistory.length; update(); });
+  list.addEventListener("mousedown", (e) => { const li = e.target.closest("[data-i]"); if (li) { e.preventDefault(); pick(+li.dataset.i); } });
+  input.addEventListener("blur", () => setTimeout(() => { sug = []; draw(); }, 120));
+  input.addEventListener("keydown", (e) => {
+    if (sug.length && (e.key === "ArrowDown" || e.key === "ArrowUp")) { e.preventDefault(); active = (active + (e.key === "ArrowDown" ? 1 : -1) + sug.length) % sug.length; draw(); return; }
+    if (sug.length && active >= 0 && (e.key === "Tab" || e.key === "Enter")) { e.preventDefault(); pick(active); return; }
+    if (e.key === "Escape") { sug = []; draw(); return; }
+    if (!sug.length && (e.key === "ArrowUp" || e.key === "ArrowDown") && cmdHistory.length) {
+      e.preventDefault(); histAt = Math.max(0, Math.min(cmdHistory.length, histAt + (e.key === "ArrowUp" ? -1 : 1)));
+      input.value = cmdHistory[histAt] || ""; update(); sug = []; draw();
+    }
+  });
+  if (!slashKeyWired) {
+    slashKeyWired = true;
+    document.addEventListener("keydown", (e) => {
+      if (e.key !== "/" || view !== "inventory" || e.ctrlKey || e.metaKey || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName) || document.querySelector("dialog[open]")) return;
+      const i = document.querySelector(".adm-cmd input"); if (i) { e.preventDefault(); i.focus(); i.value = "/"; i.dispatchEvent(new Event("input")); }
+    });
+  }
+
+  // ---- run ----
+  let busy = false;
+  const send = async (body) => api("stock-cmd", body);
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const text = input.value.trim(); if (!text || busy) return;
+    cmdHistory.push(text); if (cmdHistory.length > 50) cmdHistory.shift(); histAt = cmdHistory.length;
+    try { localStorage.setItem("yolo-cmd-history", JSON.stringify(cmdHistory)); } catch {}
+    say("you", `<code>${esc(text)}</code>`);
+    input.value = ""; update();
+    const p = parseCommand(text, rows(), { categories });
+    if (p.error) { bot(esc(p.error) + (p.choices ? `<ul class="choices">${p.choices.map((c) => `<li>${esc(c)}</li>`).join("")}</ul>` : ""), "err"); return; }
+    if (p.cmd === "help") { bot("Opened the command list.", "info"); openHelp(); return; }
+    if (p.cmd === "check") { bot(`<ul class="stock">${p.rows.slice(0, 12).map((r) => `<li>${stockLine(r)}</li>`).join("")}</ul>${p.rows.length > 12 ? `<small>and ${p.rows.length - 12} more, be more specific</small>` : ""}`, "info"); return; }
+    if (p.cmd === "low") {
+      const lowRows = inventoryRows.filter((r) => r.total === 0 || (r.sized && SIZES.some((s) => !r.sizes[s])));
+      bot(lowRows.length ? `${lowRows.length} colourway${lowRows.length === 1 ? "" : "s"} sold out or missing sizes:<ul class="stock">${lowRows.slice(0, 30).map((r) => `<li>${stockLine(r)}</li>`).join("")}</ul>` : "Every colourway has every size in stock.", "info");
+      return;
+    }
+    busy = true; form.classList.add("busy");
+    try {
+      if (p.cmd === "undo") {
+        if (!lastUndo) { bot("Nothing to undo yet. Undo works on your last add, remove, set or rate.", "info"); return; }
+        const r = await send(lastUndo.body); lastUndo = null;
+        const dropped = applyRows(r.rows);
+        bot(`Undone (${esc(lastUndoText)}).${resultHtml(r)}${dropped ? `<small>${dropped} unsaved typed change${dropped === 1 ? " was" : "s were"} cleared on those rows.</small>` : ""}`, "ok");
+        toast("Undone"); return;
+      }
+      if (p.cmd === "new") {
+        if (pending()) { bot("Save or reload your typed table changes first: adding a row moves the rows below it.", "err"); return; }
+        const r = await send({ text, newRow: p.newRow });
+        bot(`Added <b>${esc(r.added.model)} / ${esc(r.added.colourway)}</b> to row ${r.added.rowNumber} of the sheet (${esc(r.added.category || "no category")}).
+          <small>To sell it online, link it to a product in Products. Undo isn't available for new rows: delete the row in the sheet if it was a mistake.</small>`, "ok");
+        lastUndo = null; toast("Row added"); go("inventory"); return;
+      }
+      const ref = { rowNumber: p.row.rowNumber, model: p.row.model, colourway: p.row.colourway };
+      const r = await send({ text, ops: (p.ops || []).map((o) => ({ ...ref, ...o })), rate: p.rate ? { ...ref, value: p.rate } : null });
+      const dropped = applyRows(r.rows);
+      bot(`Saved.${resultHtml(r)}<small>${dropped ? `${dropped} unsaved typed change${dropped === 1 ? " was" : "s were"} cleared on this row. ` : ""}Type <code>/undo</code> to reverse.</small>`, "ok");
+      lastUndoText = text;
+      lastUndo = { body: { text: "undo: " + text,
+        ops: r.changes.filter((c) => c.after !== c.before).map((c) => ({ rowNumber: c.rowNumber, model: c.model, colourway: c.colourway, size: c.size, mode: "add", value: c.before - c.after })),
+        rate: r.rate && r.rate.before !== r.rate.after && r.rate.before > 0 ? { rowNumber: r.rate.rowNumber, model: r.rate.model, colourway: r.rate.colourway, value: r.rate.before } : null } };
+      if (!lastUndo.body.ops.length && !lastUndo.body.rate) lastUndo = null;
+    } catch (err) {
+      if (err.message !== "signed out") bot(esc(err.message), "err");
+    } finally { busy = false; form.classList.remove("busy"); }
+  });
+}
+let lastUndoText = "";
 
 let productList = [];
 async function products(main) {
