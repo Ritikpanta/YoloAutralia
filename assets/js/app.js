@@ -30,7 +30,10 @@ const gallery = (p) => (p.cutout ? [p.cutout, ...p.images.slice(1)] : p.images.s
 const offer = CFG.offer || {};
 const priceNow = window.YOLO_PRICE_OF || ((p) => p.price); // same rule the checkout server uses
 const onSale = (p) => priceNow(p) < p.price;
-const priceHTML = (p) => (onSale(p) ? `${aud(priceNow(p))}<s>${aud(p.price)}</s>` : aud(p.price));
+// Hand-drawn circle around a sale price (styled by .ring in styles.css)
+const RING_SVG = `<svg viewBox="0 0 100 50" preserveAspectRatio="none" aria-hidden="true"><path d="M70 6 C40 2 6 10 4 26 C2 42 40 49 64 46 C90 43 99 32 96 20 C93 9 72 3 44 6"/></svg>`;
+const ringed = (text) => `<span class="ring">${text}${RING_SVG}</span>`;
+const priceHTML = (p) => (onSale(p) ? `${ringed(aud(priceNow(p)))}<s>${aud(p.price)}</s>` : aud(p.price));
 // Store-wide sale (lib/shop-config.js -> saleEvent). Only "on" while at least one product is actually cheaper.
 const SALE = SHOP.saleEvent?.active ? SHOP.saleEvent : null;
 const saleList = () => (SALE ? PRODUCTS.filter((p) => SALE.prices?.[p.category] && onSale(p)) : []);
@@ -162,7 +165,7 @@ function renderChrome() {
   const header = $("#site-header");
   if (header) {
     const r = saleRange();
-    const barText = r ? `<b>${esc(SALE.name)}</b><span>${esc(SALE.banner || "")}</span><span class="was-tag">Was ${wasText(r)}</span>` : "";
+    const barText = r ? `<b>${esc(SALE.name)}</b><span>${esc(SALE.banner || "")}</span><span class="was-tag">was ${wasText(r)}</span>` : "";
     document.body.classList.toggle("sale-on", Boolean(r));
     header.innerHTML = `
       ${r ? `<a class="sale-bar" href="/shop?c=sale" aria-label="${esc(SALE.name)}: ${esc(SALE.banner || "")}. Shop the sale">
@@ -306,7 +309,7 @@ function initHero() {
     ticket.hidden = false;
     ticket.innerHTML = `
       <span class="tk-label">${esc(SALE.name)}</span>
-      <span class="tk-main"><b>${aud(r.from)}</b><span>Loafers, formals &amp; sneakers<br><s>Was ${wasText(r)}</s></span></span>
+      <span class="tk-main">${ringed(aud(r.from))}<span class="tk-text">Loafers, formals &amp; sneakers<br>was <s>${wasText(r)}</s></span></span>
       <a class="tk-cta" href="/shop?c=sale">Shop the sale →</a>`;
   }
   $("#hero-offer").innerHTML = `<span class="now">${aud(priceNow(p))}</span>${onSale(p) ? `<span class="was">${aud(p.price)}</span>` : ""}${offer.offerNote ? `<span class="note">${esc(offer.offerNote)}</span>` : ""}`;
@@ -453,7 +456,7 @@ function initProduct() {
       <div class="breadcrumb"><a href="/shop">Shop</a> / <a href="/shop?c=${p.category}">${CATEGORIES[p.category].label}</a></div>
       ${onSale(p) ? `<span class="badge is-sale"><i></i>On sale</span>` : offer.slug === p.slug ? `<span class="badge"><i></i>Best seller</span>` : ""}
       <h1>${esc(p.name)}</h1>
-      <div class="price-lg">${aud(priceNow(p))}${onSale(p) ? `<s>${aud(p.price)}</s>` : ""}</div>
+      <div class="price-lg">${onSale(p) ? `${ringed(aud(priceNow(p)))}<s>${aud(p.price)}</s>` : aud(priceNow(p))}</div>
       ${p.description ? `<p class="desc">${esc(p.description)}</p>` : ""}
       <div id="colour-block">
         <div class="opt-label">Colour <b id="colour-name"></b></div>
