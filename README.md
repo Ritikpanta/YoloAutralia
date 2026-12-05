@@ -50,6 +50,28 @@ Without these variables the shop works as before: `/account` says accounts are c
 ### 5. Test, then go live
 Redeploy after adding the variables. Buy with Stripe's test card `4242 4242 4242 4242` (any future date, any CVC). Check the Web Orders tab, the stock deduction and the Stripe receipt. Then swap in the live keys and a live webhook.
 
+## Hosting on Hostinger (Node.js web app)
+
+The site runs on Hostinger's Node.js hosting (Unlimited/Business web hosting) with `server.js`, which does what
+Vercel did: clean page addresses, the headers in `vercel.json`, and the `/api/*` functions. Nothing to install.
+
+1. hPanel → **Websites → Add website → Node.js Apps → Import Git repository** → connect GitHub →
+   `Ritikpanta/YoloAutralia`, branch `main`.
+2. Build settings: framework **Other / Express**, Node **22**, install command `npm install`, build command
+   *(empty)*, start command `npm start`, entry file `server.js`, output directory *(empty)*.
+3. **Environment variables** (copy the values from Vercel → Project → Settings → Environment Variables):
+   `GOOGLE_SERVICE_ACCOUNT_JSON`, `STOCK_SHEET_ID`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`,
+   `STRIPE_GST_RATE_ID`, `SESSION_SECRET`, `GOOGLE_CLIENT_ID`, `ADMIN_EMAILS`, and `SITE_URL`
+   (`https://theyolobrand.com.au`).
+4. Deploy, then test on the temporary Hostinger address first: pages, product stock, add to cart, admin sign-in
+   (add the temporary address as an authorised JavaScript origin on the Google OAuth client first).
+5. Switch the domain (GoDaddy → DNS): point `theyolobrand.com.au` and `www` to the A/CNAME records hPanel shows
+   for the site. Keep Vercel running until the domain has moved, then remove the domain from Vercel.
+6. After the switch: the Stripe webhook address stays `https://theyolobrand.com.au/api/stripe-webhook`; check one
+   test order arrives in the Orders tab.
+
+Run it locally: `npm start` (port 3000, or `PORT=8080 npm start`).
+
 ## Everyday edits
 - **Shipping:** change `shipping.flatRate` and `shipping.freeOver` in `lib/shop-config.js`.
 - **Sale price:** set it in `lib/shop-config.js` → `sales`, e.g. `"atlas-chelseaboots": 79`. The site and checkout both use it.
