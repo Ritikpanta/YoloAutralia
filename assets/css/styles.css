@@ -482,3 +482,12 @@ body { animation: pagein .6s ease both; }
 
 /* "Sale" leads the nav while the sale is on */
 .nav a.nav-sale { color: var(--ink); font-weight: 800; }
+
+/* Nav fits on one line between the phone menu (820px) and full desktop */
+.nav a { white-space: nowrap; }
+@media (max-width: 1180px) and (min-width: 821px) {
+  .nav { gap: 16px; }
+  .nav a { font-size: 13px; }
+  .site-header .wrap { gap: 14px; }
+  .brand .wordmark { display: none; }
+}
