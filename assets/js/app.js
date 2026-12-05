@@ -39,8 +39,8 @@ const SALE = PROMO ? (PROMO.sale?.active ? PROMO.sale : null) : (SHOP.saleEvent?
 const HERO = { slug: offer.slug, number: "No.1", label: "Best seller", ...(PROMO?.hero || {}) };
 const saleList = () => PRODUCTS.filter(onSale);
 // "Loafers, formals and sneakers", or "Selected loafers" when only part of a category is in the sale
-function saleScope() {
-  const list = saleList();
+function saleScope(except) {
+  const list = saleList().filter((p) => p.slug !== except);
   const parts = Object.entries(CATEGORIES).filter(([k]) => list.some((p) => p.category === k)).map(([k, c]) => {
     const all = PRODUCTS.filter((p) => p.category === k);
     return all.every((p) => list.includes(p)) ? c.label.toLowerCase() : `selected ${c.label.toLowerCase()}`;
@@ -49,8 +49,8 @@ function saleScope() {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 // Genuine before/after range for the sale products, e.g. { from: 60, wasLow: 80, wasHigh: 90 }
-function saleRange() {
-  const list = saleList(); if (!list.length) return null;
+function saleRange(except) {
+  const list = saleList().filter((p) => p.slug !== except); if (!list.length) return null;
   const was = list.map((p) => p.price), now = list.map(priceNow);
   return { from: Math.min(...now), same: Math.min(...now) === Math.max(...now), wasLow: Math.min(...was), wasHigh: Math.max(...was) };
 }
@@ -313,15 +313,16 @@ function initHero() {
   badge.className = "hero-eyebrow rise";
   badge.innerHTML = `${HERO.number ? `<b>${esc(HERO.number)}</b>` : ""}${HERO.label ? `<span>${esc(HERO.label)}</span>` : ""}`;
   badge.hidden = !HERO.number && !HERO.label;
-  const r = saleRange(), sale = $("#hero-sale");
+  // One big price only: the hero shoe's. The rest of the sale is a quiet line underneath.
+  const r = saleRange(p.slug), sale = $("#hero-sale");
   if (sale && r) {
     sale.hidden = false;
     sale.innerHTML = `
       <p class="hs-label">${esc(SALE?.name || "Sale")}</p>
-      <p class="hs-price">${r.same ? "" : `<span class="hs-from">from</span>`}<span class="hs-now">${aud(r.from)}</span><span class="hs-meta">${esc(saleScope())}<br>were <s>${wasText(r)}</s></span></p>
+      <p class="hs-line">${esc(saleScope(p.slug))} ${r.same ? "now" : "from"} <b>${aud(r.from)}</b> <s>${wasText(r)}</s></p>
       <a class="hs-link" href="/shop?c=sale">Shop the sale</a>`;
   }
-  $("#hero-offer").innerHTML = `<span class="now">${aud(priceNow(p))}</span>${onSale(p) ? `<span class="was">${aud(p.price)}</span>` : ""}${offer.offerNote ? `<span class="note">${esc(offer.offerNote)}</span>` : ""}`;
+  $("#hero-offer").innerHTML = `${onSale(p) ? `<s class="was">${aud(p.price)}</s>` : ""}<span class="now">${aud(priceNow(p))}</span>${onSale(p) ? `<span class="save">Save ${aud(p.price - priceNow(p))}</span>` : ""}${offer.offerNote ? `<span class="note">${esc(offer.offerNote)}</span>` : ""}`;
   $("#hero-cta").href = `/product?m=${encodeURIComponent(p.slug)}`;
 
   // CSS fallback animation (used when three.js / WebGL isn't available)
