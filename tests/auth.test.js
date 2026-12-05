@@ -215,3 +215,22 @@ test("admin promotions: pick shoes and prices for the sale, set the landing-page
   // not signed in -> refused
   assert.equal((await admin.POST(post("/api/admin?a=promotions", { sale: { active: false, items: {} }, hero: { slug: "odin" } }))).status, 401);
 });
+
+test("admin promotions can change normal prices too; the sale is checked against the new price", async () => {
+  const c = cookieOf(await admin.POST(post("/api/admin?a=login", { credential: idToken("boss@yolo.example") })));
+  const hero = { slug: "atlas-chelseaboots", number: "No.1", label: "Best seller" };
+  // a sale price above the NEW normal price is refused, and nothing is saved
+  let res = await admin.POST(post("/api/admin?a=promotions", { prices: { odin: 70 }, sale: { active: true, name: "Sale", items: { odin: 75 } }, hero }, c));
+  assert.equal(res.status, 400);
+  assert.equal(tabs["Website Products"], undefined);
+  // Chelsea A$95 -> sale A$75; Odin normal price A$90 -> A$100 with no sale
+  res = await admin.POST(post("/api/admin?a=promotions", { prices: { odin: 100 }, sale: { active: true, name: "Sale", items: { "atlas-chelseaboots": 75 } }, hero }, c));
+  assert.equal(res.status, 200, await res.clone().text());
+  assert.match(JSON.stringify(tabs["Admin Log"]), /normal price changed: Odin A\$90 → A\$100/);
+  const cat = await (await catalogApi()).json();
+  assert.equal(cat.products.find((p) => p.slug === "odin").price, 100);
+  assert.equal(cat.products.find((p) => p.slug === "atlas-chelseaboots").promo, 75);
+  stripeCalls.length = 0;
+  res = await checkout(new Request(ORIGIN + "/api/checkout", { method: "POST", body: JSON.stringify({ items: [{ slug: "odin", colour: "patent-tan", size: 41, qty: 1 }] }) }));
+  assert.match(stripeCalls[0], /unit_amount\]=10000/);
+});

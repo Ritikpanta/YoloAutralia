@@ -3,7 +3,7 @@
 //   GET  config | me | dashboard?days=30 | orders | inventory | products | customers | log
 //   GET  promotions
 //   POST login {credential} | logout | inventory {changes:[{rowNumber,size,value}]} | product {product, hidden}
-//        promotions {sale:{active,name,items:{slug:price}}, hero:{slug,number,label}}
+//        promotions {sale:{active,name,items:{slug:price}}, hero:{slug,number,label}, prices:{slug:normalPrice}}
 import { ADMIN_COOKIE, authConfigured, makeSession, adminFrom, cookie, clearCookie, sameOrigin, verifyGoogleIdToken, isAdminEmail,
   adminEmails, tooManyTries, noteTry } from "../lib/auth.js";
 import { sheetsConfigured, readInventory, readOrders, setInventoryCells, readTab, appendRows, ensureTab, insertInventoryRow } from "../lib/sheets.js";
@@ -310,11 +310,31 @@ export async function POST(request) {
     if (a === "promotions") {
       const all = await allProducts({ fresh: true });
       const before = await promotionsFor(all, { fresh: true });
-      const { promo, error } = cleanPromotions(b, all);
+      // Normal prices can be changed here too: check them all first, then check the sale against the new prices
+      const priceChanges = [];
+      for (const [slug, raw] of Object.entries(b.prices || {})) {
+        const p = all.find((x) => x.slug === slug); if (!p) continue;
+        const n = Math.round(Number(raw) * 100) / 100;
+        if (!(n > 0 && n <= 5000)) return json({ error: `Enter a normal price for ${p.name}.` }, 400);
+        if (n !== p.price) priceChanges.push({ p, n });
+      }
+      const after = all.map((p) => { const c = priceChanges.find((x) => x.p.slug === p.slug); return c ? { ...p, price: c.n } : p; });
+      const { promo, error } = cleanPromotions(b, after);
       if (error) return json({ error }, 400);
+      for (const { p, n } of priceChanges) {
+        const { product, error: perr } = cleanProduct({ price: n }, p);
+        if (perr) return json({ error: `${p.name}: ${perr}` }, 400);
+        if (product.sale && product.sale >= n) product.sale = null;   // an old product-level sale price that's no longer a discount
+      }
+      for (const { p, n } of priceChanges) {
+        const { product } = cleanProduct({ price: n }, p);
+        if (product.sale && product.sale >= n) product.sale = null;
+        await saveProduct(product, { hidden: Boolean(p.hidden), by: admin.email });
+      }
       await savePromotions(promo, { by: admin.email });
       const name = (slug) => all.find((p) => p.slug === slug)?.name || slug;
       const changes = [];
+      if (priceChanges.length) changes.push(`normal price changed: ${priceChanges.map(({ p, n }) => `${p.name} A$${p.price} → A$${n}`).join(", ")}`);
       if (before.sale.active !== promo.sale.active) changes.push(promo.sale.active ? `sale switched on ("${promo.sale.name}")` : "sale switched off");
       else if (before.sale.name !== promo.sale.name) changes.push(`sale renamed "${promo.sale.name}"`);
       const added = Object.keys(promo.sale.items).filter((k) => !(k in before.sale.items));

@@ -617,8 +617,12 @@ async function promotions(main) {
   const { promo, saved, products } = await api("promotions");
   const shown = products.filter((p) => !p.hidden);
   const items = { ...promo.sale.items };                       // slug -> sale price (ticked shoes)
-  const pct = (p, n) => (n > 0 && n < p.price ? `−${Math.round((1 - n / p.price) * 100)}%` : "");
-  main.innerHTML = head("Promotions", `Choose the landing-page shoe and run sales. Changes are live in the shop within a minute.${saved ? "" : " (Showing the built-in defaults; nothing saved here yet.)"}`) + `
+  const normal = Object.fromEntries(products.map((p) => [p.slug, p.price]));   // normal prices (editable here)
+  const byPct = {};                                            // slug -> % off, for rows priced by percentage
+  const money = (n) => Math.round(n);                          // whole dollars
+  const offOf = (slug) => { const n = Number(items[slug]), np = Number(normal[slug]); return n > 0 && np > 0 ? Math.round((1 - n / np) * 100) : ""; };
+  const fromPct = (slug, pc) => money(Number(normal[slug]) * (1 - pc / 100));
+  main.innerHTML = head("Promotions", `Choose the landing-page shoe, set normal prices and run sales. Changes are live in the shop within a minute.${saved ? "" : " (Showing the built-in defaults; nothing saved here yet.)"}`) + `
     <form class="adm-form" novalidate>
       <section class="adm-card">
         <h2>Landing page <small>the big shoe at the top of the home page</small></h2>
@@ -630,11 +634,11 @@ async function promotions(main) {
         <div class="adm-hero-prev" aria-label="Preview"><p data-o="hp-eyebrow"></p><strong data-o="hp-name"></strong></div>
       </section>
       <section class="adm-card">
-        <h2>Sale</h2>
+        <h2>Prices &amp; sale <small>type a % off or a sale price; the other one is worked out for you</small></h2>
         <div class="adm-grid3">
           <label class="adm-check adm-switch"><input type="checkbox" name="saleOn"${promo.sale.active ? " checked" : ""}> Sale is on</label>
           <label>Sale name <small>shown on the site</small><input name="saleName" maxlength="40" value="${esc(promo.sale.name)}" placeholder="End of Year Sale"></label>
-          <div class="adm-apply"><label>Price for ticked shoes (A$)<input name="bulk" type="number" min="1" step="1" placeholder="60"></label><button class="adm-btn" type="button" data-a="bulk">Apply</button></div>
+          <div class="adm-apply"><label>Set ticked shoes to<span class="adm-pair"><input name="bulk" type="number" min="1" step="1" placeholder="A$ 60" aria-label="Sale price in A$"><em>or</em><input name="bulkPct" type="number" min="1" max="90" step="1" placeholder="% off" aria-label="Percentage off"></span></label><button class="adm-btn" type="button" data-a="bulk">Apply</button></div>
         </div>
         <div class="adm-quick">
           <span>Tick a whole category:</span>
@@ -643,7 +647,7 @@ async function promotions(main) {
           <input class="adm-search" type="search" placeholder="Find a shoe…" aria-label="Find a shoe" data-o="q">
         </div>
         <div class="adm-table-wrap"><table class="adm-table adm-sale">
-          <thead><tr><th><span class="sr">In sale</span></th><th>Shoe</th><th>Normal price</th><th>Sale price (A$)</th><th>Saving</th></tr></thead>
+          <thead><tr><th><span class="sr">In sale</span></th><th>Shoe</th><th>Normal price (A$)</th><th>% off</th><th>Sale price (A$)</th></tr></thead>
           <tbody data-o="rows"></tbody>
         </table></div>
         <p class="adm-help" data-o="count"></p>
@@ -664,46 +668,69 @@ async function promotions(main) {
     main.querySelector('[data-o="count"]').textContent = `${n} shoe${n === 1 ? "" : "s"} ticked for the sale${form.saleOn.checked ? "" : " (the sale is off, so the shop shows normal prices)"}.`;
   };
   const rowHtml = (p) => {
-    const on = p.slug in items, v = items[p.slug] ?? "";
+    const on = p.slug in items, changed = normal[p.slug] !== p.price;
     return `<tr data-slug="${esc(p.slug)}" class="${on ? "on" : ""}${p.hidden ? " muted" : ""}">
       <td><input type="checkbox" data-f="on"${on ? " checked" : ""} aria-label="Put ${esc(p.name)} in the sale"></td>
-      <td><span class="adm-shoe"><img src="${esc(p.image)}" alt="" loading="lazy"><span><b>${esc(p.name)}</b><small>${esc(CATS[p.category] || p.category)}${p.hidden ? " · hidden" : ""}${p.sale ? ` · own sale price ${aud(p.sale)} (Products)` : ""}</small></span></span></td>
-      <td>${aud(p.price)}</td>
-      <td><input type="number" data-f="price" min="1" step="1" value="${esc(v)}" ${on ? "" : "disabled"} aria-label="Sale price for ${esc(p.name)}"></td>
-      <td class="adm-pct">${on ? pct(p, Number(v)) : ""}</td></tr>`;
+      <td><span class="adm-shoe"><img src="${esc(p.image)}" alt="" loading="lazy"><span><b>${esc(p.name)}</b><small>${esc(CATS[p.category] || p.category)}${p.hidden ? " · hidden" : ""}${changed ? ` · was A$${p.price}` : ""}</small></span></span></td>
+      <td><input type="number" data-f="normal" min="1" step="1" value="${esc(normal[p.slug])}" class="${changed ? "edited" : ""}" aria-label="Normal price for ${esc(p.name)}"></td>
+      <td><span class="adm-pctin"><input type="number" data-f="pct" min="1" max="90" step="1" value="${on ? esc(byPct[p.slug] ?? offOf(p.slug)) : ""}" ${on ? "" : "disabled"} aria-label="Percentage off for ${esc(p.name)}"><i>%</i></span></td>
+      <td><input type="number" data-f="sale" min="1" step="1" value="${on ? esc(items[p.slug]) : ""}" ${on ? "" : "disabled"} aria-label="Sale price for ${esc(p.name)}"></td></tr>`;
   };
   const render = () => {
     const q = main.querySelector('[data-o="q"]').value.toLowerCase();
     tbody.innerHTML = products.filter((p) => (p.name + " " + p.category).toLowerCase().includes(q)).map(rowHtml).join("");
     count();
   };
+  // Typing a % works out the sale price; typing a sale price works out the %. Changing the normal price keeps
+  // whichever one you typed last (the % if you priced the shoe by percentage).
   tbody.addEventListener("input", (e) => {
-    const tr = e.target.closest("tr"), p = products.find((x) => x.slug === tr.dataset.slug);
-    if (e.target.dataset.f === "on") {
-      if (e.target.checked) items[p.slug] = Number(form.bulk.value) || items[p.slug] || ""; else delete items[p.slug];
+    const tr = e.target.closest("tr"), slug = tr.dataset.slug, p = products.find((x) => x.slug === slug);
+    const f = e.target.dataset.f, v = e.target.value === "" ? "" : Number(e.target.value);
+    const set = (field, val) => { const el = tr.querySelector(`[data-f="${field}"]`); if (el && document.activeElement !== el) el.value = val; };
+    if (f === "on") {
+      if (e.target.checked) {
+        const pc = Number(form.bulkPct.value), n = Number(form.bulk.value);
+        if (pc > 0) { byPct[slug] = pc; items[slug] = fromPct(slug, pc); } else items[slug] = n || items[slug] || "";
+      } else { delete items[slug]; delete byPct[slug]; }
       tr.outerHTML = rowHtml(p); count(); return;
     }
-    items[p.slug] = e.target.value === "" ? "" : Number(e.target.value);
-    tr.querySelector(".adm-pct").textContent = pct(p, Number(e.target.value));
+    if (f === "normal") {
+      normal[slug] = v;
+      tr.querySelector('[data-f="normal"]').classList.toggle("edited", v !== p.price);
+      if (slug in items) { if (byPct[slug] > 0) { items[slug] = fromPct(slug, byPct[slug]); set("sale", items[slug]); } else set("pct", offOf(slug)); }
+    }
+    if (f === "pct") { byPct[slug] = v; items[slug] = v > 0 ? fromPct(slug, v) : ""; set("sale", items[slug]); }
+    if (f === "sale") { delete byPct[slug]; items[slug] = v; set("pct", offOf(slug)); }
   });
   main.querySelector('[data-o="q"]').addEventListener("input", render);
   main.querySelectorAll("[data-cat]").forEach((b) => b.addEventListener("click", () => {
     if (b.dataset.cat === "none") Object.keys(items).forEach((k) => delete items[k]);
-    else products.filter((p) => p.category === b.dataset.cat && !p.hidden).forEach((p) => { if (!(p.slug in items)) items[p.slug] = Number(form.bulk.value) || ""; });
+    else products.filter((p) => p.category === b.dataset.cat && !p.hidden).forEach((p) => {
+      if (p.slug in items) return;
+      const pc = Number(form.bulkPct.value);
+      if (pc > 0) { byPct[p.slug] = pc; items[p.slug] = fromPct(p.slug, pc); } else items[p.slug] = Number(form.bulk.value) || "";
+    });
     render();
   }));
   main.querySelector('[data-a="bulk"]').addEventListener("click", () => {
-    const n = Number(form.bulk.value);
-    if (!(n > 0)) { form.bulk.focus(); return; }
-    Object.keys(items).forEach((k) => { items[k] = n; }); render();
+    const n = Number(form.bulk.value), pc = Number(form.bulkPct.value);
+    if (pc > 0) Object.keys(items).forEach((k) => { byPct[k] = pc; items[k] = fromPct(k, pc); });
+    else if (n > 0) Object.keys(items).forEach((k) => { delete byPct[k]; items[k] = n; });
+    else { form.bulk.focus(); return; }
+    render();
   });
+  form.bulk.addEventListener("input", () => { if (form.bulk.value) form.bulkPct.value = ""; });
+  form.bulkPct.addEventListener("input", () => { if (form.bulkPct.value) form.bulk.value = ""; });
   form.saleOn.addEventListener("change", count);
   main.querySelector('[data-a="reset"]').addEventListener("click", () => go("promotions"));
   render();
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     const err = main.querySelector('[data-o="err"]'); err.textContent = "";
-    const body = { sale: { active: form.saleOn.checked, name: form.saleName.value, items },
+    const prices = Object.fromEntries(products.filter((p) => normal[p.slug] !== p.price).map((p) => [p.slug, normal[p.slug]]));
+    if (Object.values(prices).some((n) => !(n > 0))) { err.textContent = "Every shoe needs a normal price."; return; }
+    if (Object.keys(prices).length && !confirm(`Change the normal price of ${Object.keys(prices).length} shoe${Object.keys(prices).length === 1 ? "" : "s"}?\n\n${products.filter((p) => p.slug in prices).map((p) => `${p.name}: A$${p.price} → A$${prices[p.slug]}`).join("\n")}`)) return;
+    const body = { prices, sale: { active: form.saleOn.checked, name: form.saleName.value, items },
       hero: { slug: form.heroSlug.value, number: form.heroNumber.value, label: form.heroLabel.value } };
     const btn = form.querySelector('[type="submit"]'); btn.disabled = true;
     try { await api("promotions", body); toast("Promotions saved. Live in the shop within a minute."); go("promotions"); }

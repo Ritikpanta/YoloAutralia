@@ -330,3 +330,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .adm-shoe small { color: var(--ink-3); font-size: 12px; }
 .adm-pct { font-weight: 700; font-variant-numeric: tabular-nums; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.adm-pair { display: flex; align-items: center; gap: 8px; }
+.adm-pair em { font-style: normal; color: var(--ink-3); font-weight: 500; }
+.adm-pctin { display: inline-flex; align-items: center; gap: 6px; }
+.adm-pctin i { font-style: normal; color: var(--ink-3); }
+.adm-sale input[data-f="pct"] { width: 76px !important; }
+.adm-sale input.edited { border-color: var(--ink) !important; font-weight: 700; }
