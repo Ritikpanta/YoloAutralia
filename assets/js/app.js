@@ -30,10 +30,7 @@ const gallery = (p) => (p.cutout ? [p.cutout, ...p.images.slice(1)] : p.images.s
 const offer = CFG.offer || {};
 const priceNow = window.YOLO_PRICE_OF || ((p) => p.price); // same rule the checkout server uses
 const onSale = (p) => priceNow(p) < p.price;
-// Hand-drawn circle around a sale price (styled by .ring in styles.css)
-const RING_SVG = `<svg viewBox="0 0 100 50" preserveAspectRatio="none" aria-hidden="true"><path d="M70 6 C40 2 6 10 4 26 C2 42 40 49 64 46 C90 43 99 32 96 20 C93 9 72 3 44 6"/></svg>`;
-const ringed = (text) => `<span class="ring">${text}${RING_SVG}</span>`;
-const priceHTML = (p) => (onSale(p) ? `${ringed(aud(priceNow(p)))}<s>${aud(p.price)}</s>` : aud(p.price));
+const priceHTML = (p) => (onSale(p) ? `<span class="now">${aud(priceNow(p))}</span><s>${aud(p.price)}</s>` : aud(p.price));
 // Store-wide sale (lib/shop-config.js -> saleEvent). Only "on" while at least one product is actually cheaper.
 const SALE = SHOP.saleEvent?.active ? SHOP.saleEvent : null;
 const saleList = () => (SALE ? PRODUCTS.filter((p) => SALE.prices?.[p.category] && onSale(p)) : []);
@@ -164,16 +161,12 @@ function renderChrome() {
   const logo = `<a class="brand" href="/" aria-label="YOLO Australia home"><span class="logo" aria-hidden="true"><span>Y</span><span>O</span><span>L</span><span>O</span></span><span class="wordmark">Australia</span></a>`;
   const header = $("#site-header");
   if (header) {
-    const r = saleRange();
-    const barText = r ? `<b>${esc(SALE.name)}</b><span>${esc(SALE.banner || "")}</span><span class="was-tag">was ${wasText(r)}</span>` : "";
-    document.body.classList.toggle("sale-on", Boolean(r));
+    const saleOn = saleList().length > 0;
     header.innerHTML = `
-      ${r ? `<a class="sale-bar" href="/shop?c=sale" aria-label="${esc(SALE.name)}: ${esc(SALE.banner || "")}. Shop the sale">
-        <span class="sale-track" aria-hidden="true">${Array(6).fill(`<span class="sale-item">${barText}<em>Shop the sale →</em></span>`).join("")}</span>
-      </a>` : ""}
       <div class="wrap">
         ${logo}
         <nav class="nav" id="nav" aria-label="Main">
+          ${saleOn ? link("/shop?c=sale", "Sale", page === "shop" && cat === "sale").replace("<a ", '<a class="nav-sale" ') : ""}
           ${link("/shop", "Shop all", page === "shop" && !cat)}
           ${Object.entries(CATEGORIES).map(([k, v]) => link(`/shop?c=${k}`, v.label, page === "shop" && cat === k)).join("")}
           ${link("/try-on", "Try on", page === "try-on")}
@@ -218,7 +211,7 @@ function renderChrome() {
 function productCard(p) {
   const img = mainImg(p);
   const swatches = p.colourways.slice(0, 8).map((c) => `<span class="swatch" style="background:${c.hex}" title="${esc(c.name)}"></span>`).join("");
-  const tag = onSale(p) ? `<span class="badge card-tag is-sale"><i></i>Sale</span>` : offer.slug === p.slug ? `<span class="badge card-tag"><i></i>Best seller</span>` : "";
+  const tag = onSale(p) ? "" : offer.slug === p.slug ? `<span class="badge card-tag"><i></i>Best seller</span>` : "";
   return `<a class="card tilt reveal" href="/product?m=${encodeURIComponent(p.slug)}">
       <div class="card-media">${tag}<span class="stock-left" data-stock="${esc(p.slug)}" hidden></span>${img ? `<img class="${imgClass(img)}" src="${esc(img)}" alt="${esc(p.name)}" loading="lazy" decoding="async">` : ""}</div>
       <div class="card-body depth-1">
@@ -301,16 +294,17 @@ function initHero() {
   const tryBtn = $("#hero-try"); if (tryBtn) tryBtn.href = `/try-on?m=${encodeURIComponent(p.slug)}`;
   $("#hero-sub").textContent = /boot$/i.test(p.name) ? "Boot" : CATEGORIES[p.category].label;
   $("#hero-desc").textContent = p.description || "";
+  // Typographic, in the logo's language: heavy "No.1", light tracked words
   const badge = $("#hero-badge");
-  badge.innerHTML = onSale(p) ? `<i></i>On sale` : `<span class="star" aria-hidden="true">★</span>Best seller<span class="badge-sub">Our most-loved boot</span>`;
-  badge.classList.add("badge-hero");
-  const r = saleRange(), ticket = $("#hero-sale");
-  if (ticket && r) {
-    ticket.hidden = false;
-    ticket.innerHTML = `
-      <span class="tk-label">${esc(SALE.name)}</span>
-      <span class="tk-main">${ringed(aud(r.from))}<span class="tk-text">Loafers, formals &amp; sneakers<br>was <s>${wasText(r)}</s></span></span>
-      <a class="tk-cta" href="/shop?c=sale">Shop the sale →</a>`;
+  badge.className = "hero-eyebrow rise";
+  badge.innerHTML = onSale(p) ? `<span>On sale</span>` : `<b>No.1</b><span>Best seller</span>`;
+  const r = saleRange(), sale = $("#hero-sale");
+  if (sale && r) {
+    sale.hidden = false;
+    sale.innerHTML = `
+      <p class="hs-label">${esc(SALE.name)}</p>
+      <p class="hs-price"><span class="hs-now">${aud(r.from)}</span><span class="hs-meta">Loafers, formals<br>and sneakers <s>${wasText(r)}</s></span></p>
+      <a class="hs-link" href="/shop?c=sale">Shop the sale</a>`;
   }
   $("#hero-offer").innerHTML = `<span class="now">${aud(priceNow(p))}</span>${onSale(p) ? `<span class="was">${aud(p.price)}</span>` : ""}${offer.offerNote ? `<span class="note">${esc(offer.offerNote)}</span>` : ""}`;
   $("#hero-cta").href = `/product?m=${encodeURIComponent(p.slug)}`;
@@ -454,9 +448,9 @@ function initProduct() {
     </div>
     <div>
       <div class="breadcrumb"><a href="/shop">Shop</a> / <a href="/shop?c=${p.category}">${CATEGORIES[p.category].label}</a></div>
-      ${onSale(p) ? `<span class="badge is-sale"><i></i>On sale</span>` : offer.slug === p.slug ? `<span class="badge"><i></i>Best seller</span>` : ""}
+      ${onSale(p) ? `<p class="hs-label">${esc(SALE?.name || "On sale")}</p>` : offer.slug === p.slug ? `<span class="badge"><i></i>Best seller</span>` : ""}
       <h1>${esc(p.name)}</h1>
-      <div class="price-lg">${onSale(p) ? `${ringed(aud(priceNow(p)))}<s>${aud(p.price)}</s>` : aud(priceNow(p))}</div>
+      <div class="price-lg${onSale(p) ? " is-sale" : ""}">${aud(priceNow(p))}${onSale(p) ? `<s>${aud(p.price)}</s>` : ""}</div>
       ${p.description ? `<p class="desc">${esc(p.description)}</p>` : ""}
       <div id="colour-block">
         <div class="opt-label">Colour <b id="colour-name"></b></div>
