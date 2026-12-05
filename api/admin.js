@@ -1,11 +1,14 @@
 // /api/admin?a=...  The store admin. Google sign-in only, for emails in ADMIN_EMAILS.
 // Every action except config/login checks the admin cookie AND that the email is still on the list.
 //   GET  config | me | dashboard?days=30 | orders | inventory | products | customers | log
+//   GET  promotions
 //   POST login {credential} | logout | inventory {changes:[{rowNumber,size,value}]} | product {product, hidden}
+//        promotions {sale:{active,name,items:{slug:price}}, hero:{slug,number,label}}
 import { ADMIN_COOKIE, authConfigured, makeSession, adminFrom, cookie, clearCookie, sameOrigin, verifyGoogleIdToken, isAdminEmail,
   adminEmails, tooManyTries, noteTry } from "../lib/auth.js";
 import { sheetsConfigured, readInventory, readOrders, setInventoryCells, readTab, appendRows, ensureTab, insertInventoryRow } from "../lib/sheets.js";
 import { allProducts, cleanProduct, saveProduct } from "../lib/catalog-live.js";
+import { promotionsFor, cleanPromotions, savePromotions } from "../lib/promotions.js";
 import { listCustomers, findCustomer, saveCustomer } from "../lib/customers.js";
 import { hashPassword } from "../lib/auth.js";
 import crypto from "node:crypto";
@@ -245,6 +248,11 @@ export async function GET(request) {
         categories: [...new Set(inv.rows.map((r) => r.category).filter(Boolean))] });
     }
     if (a === "products") return json({ products: (await allProducts({ fresh: true })).map(({ _row, ...p }) => p) });
+    if (a === "promotions") {
+      const all = await allProducts({ fresh: true });
+      const { saved, ...promo } = await promotionsFor(all, { fresh: true });
+      return json({ promo, saved, products: all.map((p) => ({ slug: p.slug, name: p.name, category: p.category, price: p.price, sale: p.sale ?? null, hidden: Boolean(p.hidden), image: p.cutout || p.images?.[0] || "" })) });
+    }
     if (a === "customers") return json({ customers: (await listCustomers()).map(({ hash, google, row, ...c }) => ({ ...c, signIn: [hash && "password", google && "Google"].filter(Boolean).join(" + ") })) });
     if (a === "log") return json({ log: (await readTab(LOG_TAB, LOG_H)).slice(-200).reverse().map((r) => ({ time: r["Time (Sydney)"], admin: r.Admin, action: r.Action, details: r.Details })) });
   } catch (e) {
@@ -298,6 +306,27 @@ export async function POST(request) {
       c.hash = hashPassword(temp); await saveCustomer(c);
       await audit(admin, "Reset a customer password", c.email);
       return json({ ok: true, temp });
+    }
+    if (a === "promotions") {
+      const all = await allProducts({ fresh: true });
+      const before = await promotionsFor(all, { fresh: true });
+      const { promo, error } = cleanPromotions(b, all);
+      if (error) return json({ error }, 400);
+      await savePromotions(promo, { by: admin.email });
+      const name = (slug) => all.find((p) => p.slug === slug)?.name || slug;
+      const changes = [];
+      if (before.sale.active !== promo.sale.active) changes.push(promo.sale.active ? `sale switched on ("${promo.sale.name}")` : "sale switched off");
+      else if (before.sale.name !== promo.sale.name) changes.push(`sale renamed "${promo.sale.name}"`);
+      const added = Object.keys(promo.sale.items).filter((k) => !(k in before.sale.items));
+      const removed = Object.keys(before.sale.items).filter((k) => !(k in promo.sale.items));
+      const repriced = Object.keys(promo.sale.items).filter((k) => k in before.sale.items && before.sale.items[k] !== promo.sale.items[k]);
+      if (added.length) changes.push(`added to sale: ${added.map((k) => `${name(k)} A$${promo.sale.items[k]}`).join(", ")}`);
+      if (removed.length) changes.push(`removed from sale: ${removed.map(name).join(", ")}`);
+      if (repriced.length) changes.push(`sale price changed: ${repriced.map((k) => `${name(k)} A$${before.sale.items[k]} → A$${promo.sale.items[k]}`).join(", ")}`);
+      const bh = before.hero || {}, h = promo.hero;
+      if (bh.slug !== h.slug || bh.number !== h.number || bh.label !== h.label) changes.push(`landing page: ${name(h.slug)} · "${[h.number, h.label].filter(Boolean).join(" ")}"`);
+      await audit(admin, "Promotions updated", changes.join("; ") || "no changes");
+      return json({ ok: true, promo });
     }
     if (a === "product") {
       const all = await allProducts({ fresh: true });

@@ -32,13 +32,27 @@ const priceNow = window.YOLO_PRICE_OF || ((p) => p.price); // same rule the chec
 const onSale = (p) => priceNow(p) < p.price;
 const priceHTML = (p) => (onSale(p) ? `<span class="now">${aud(priceNow(p))}</span><s>${aud(p.price)}</s>` : aud(p.price));
 // Store-wide sale (lib/shop-config.js -> saleEvent). Only "on" while at least one product is actually cheaper.
-const SALE = SHOP.saleEvent?.active ? SHOP.saleEvent : null;
-const saleList = () => (SALE ? PRODUCTS.filter((p) => SALE.prices?.[p.category] && onSale(p)) : []);
+// Promotions come from Admin → Promotions via /api/catalog (window.YOLO_PROMO); shop-config/config.js are the
+// fallback while the live catalogue loads.
+const PROMO = window.YOLO_PROMO || null;
+const SALE = PROMO ? (PROMO.sale?.active ? PROMO.sale : null) : (SHOP.saleEvent?.active ? SHOP.saleEvent : null);
+const HERO = { slug: offer.slug, number: "No.1", label: "Best seller", ...(PROMO?.hero || {}) };
+const saleList = () => PRODUCTS.filter(onSale);
+// "Loafers, formals and sneakers", or "Selected loafers" when only part of a category is in the sale
+function saleScope() {
+  const list = saleList();
+  const parts = Object.entries(CATEGORIES).filter(([k]) => list.some((p) => p.category === k)).map(([k, c]) => {
+    const all = PRODUCTS.filter((p) => p.category === k);
+    return all.every((p) => list.includes(p)) ? c.label.toLowerCase() : `selected ${c.label.toLowerCase()}`;
+  });
+  const text = new Intl.ListFormat("en-AU", { type: "conjunction" }).format(parts);
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
 // Genuine before/after range for the sale products, e.g. { from: 60, wasLow: 80, wasHigh: 90 }
 function saleRange() {
   const list = saleList(); if (!list.length) return null;
   const was = list.map((p) => p.price), now = list.map(priceNow);
-  return { from: Math.min(...now), wasLow: Math.min(...was), wasHigh: Math.max(...was) };
+  return { from: Math.min(...now), same: Math.min(...now) === Math.max(...now), wasLow: Math.min(...was), wasHigh: Math.max(...was) };
 }
 const wasText = (r) => (r.wasLow === r.wasHigh ? aud(r.wasHigh) : `${aud(r.wasLow)}–${aud(r.wasHigh)}`);
 
@@ -211,7 +225,7 @@ function renderChrome() {
 function productCard(p) {
   const img = mainImg(p);
   const swatches = p.colourways.slice(0, 8).map((c) => `<span class="swatch" style="background:${c.hex}" title="${esc(c.name)}"></span>`).join("");
-  const tag = onSale(p) ? "" : offer.slug === p.slug ? `<span class="badge card-tag"><i></i>Best seller</span>` : "";
+  const tag = onSale(p) || !HERO.label ? "" : HERO.slug === p.slug ? `<span class="badge card-tag"><i></i>${esc(HERO.label)}</span>` : "";
   return `<a class="card tilt reveal" href="/product?m=${encodeURIComponent(p.slug)}">
       <div class="card-media">${tag}<span class="stock-left" data-stock="${esc(p.slug)}" hidden></span>${img ? `<img class="${imgClass(img)}" src="${esc(img)}" alt="${esc(p.name)}" loading="lazy" decoding="async">` : ""}</div>
       <div class="card-body depth-1">
@@ -288,7 +302,7 @@ function bindProgress() {
 /* ---------- Landing hero ---------- */
 function initHero() {
   const hero = $("#hero");
-  const p = bySlug(offer.slug) || PRODUCTS[0];
+  const p = bySlug(HERO.slug) || bySlug(offer.slug) || PRODUCTS[0];
   if (!hero || !p) return;
   splitTitle($("#hero-name"), p.name.replace(/\s+boot$/i, ""));
   const tryBtn = $("#hero-try"); if (tryBtn) tryBtn.href = `/try-on?m=${encodeURIComponent(p.slug)}`;
@@ -297,13 +311,14 @@ function initHero() {
   // Typographic, in the logo's language: heavy "No.1", light tracked words
   const badge = $("#hero-badge");
   badge.className = "hero-eyebrow rise";
-  badge.innerHTML = onSale(p) ? `<span>On sale</span>` : `<b>No.1</b><span>Best seller</span>`;
+  badge.innerHTML = `${HERO.number ? `<b>${esc(HERO.number)}</b>` : ""}${HERO.label ? `<span>${esc(HERO.label)}</span>` : ""}`;
+  badge.hidden = !HERO.number && !HERO.label;
   const r = saleRange(), sale = $("#hero-sale");
   if (sale && r) {
     sale.hidden = false;
     sale.innerHTML = `
-      <p class="hs-label">${esc(SALE.name)}</p>
-      <p class="hs-price"><span class="hs-now">${aud(r.from)}</span><span class="hs-meta">Loafers, formals<br>and sneakers <s>${wasText(r)}</s></span></p>
+      <p class="hs-label">${esc(SALE?.name || "Sale")}</p>
+      <p class="hs-price">${r.same ? "" : `<span class="hs-from">from</span>`}<span class="hs-now">${aud(r.from)}</span><span class="hs-meta">${esc(saleScope())}<br>were <s>${wasText(r)}</s></span></p>
       <a class="hs-link" href="/shop?c=sale">Shop the sale</a>`;
   }
   $("#hero-offer").innerHTML = `<span class="now">${aud(priceNow(p))}</span>${onSale(p) ? `<span class="was">${aud(p.price)}</span>` : ""}${offer.offerNote ? `<span class="note">${esc(offer.offerNote)}</span>` : ""}`;
@@ -406,7 +421,7 @@ function initShop() {
     if (state.sort === "name") list = list.slice().sort((a, b) => a.name.localeCompare(b.name));
     grid.innerHTML = list.length ? list.map(productCard).join("") : `<p class="empty">No styles match those filters.</p>`;
     $("#result-count").textContent = `${list.length} style${list.length === 1 ? "" : "s"}`;
-    $("#shop-title").textContent = state.cat === "all" ? "Shop all" : state.cat === "sale" ? SALE.name : CATEGORIES[state.cat].label;
+    $("#shop-title").textContent = state.cat === "all" ? "Shop all" : state.cat === "sale" ? (SALE?.name || "Sale") : CATEGORIES[state.cat].label;
     $$(".chip", catChips).forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.cat === state.cat)));
     bindTilt(grid); bindReveal(grid); fillStockTags(grid);
   }
@@ -448,7 +463,7 @@ function initProduct() {
     </div>
     <div>
       <div class="breadcrumb"><a href="/shop">Shop</a> / <a href="/shop?c=${p.category}">${CATEGORIES[p.category].label}</a></div>
-      ${onSale(p) ? `<p class="hs-label">${esc(SALE?.name || "On sale")}</p>` : offer.slug === p.slug ? `<span class="badge"><i></i>Best seller</span>` : ""}
+      ${onSale(p) ? `<p class="hs-label">${esc(SALE?.name || "On sale")}</p>` : HERO.slug === p.slug && HERO.label ? `<span class="badge"><i></i>${esc(HERO.label)}</span>` : ""}
       <h1>${esc(p.name)}</h1>
       <div class="price-lg${onSale(p) ? " is-sale" : ""}">${aud(priceNow(p))}${onSale(p) ? `<s>${aud(p.price)}</s>` : ""}</div>
       ${p.description ? `<p class="desc">${esc(p.description)}</p>` : ""}

@@ -469,6 +469,7 @@ body { animation: pagein .6s ease both; }
 .hs-label { font-family: "Poppins", var(--body); font-weight: 300; font-size: 12px; letter-spacing: .42em; text-transform: uppercase; color: var(--ink); margin: 0 0 14px; }
 .hs-price { display: flex; align-items: flex-end; gap: 18px; margin: 0; }
 .hs-now { font-family: var(--head); font-weight: 900; font-size: clamp(48px, 4.6vw, 64px); line-height: .82; letter-spacing: -.045em; color: var(--ink); }
+.hs-from { font-family: "Poppins", var(--body); font-weight: 300; font-size: 13px; letter-spacing: .3em; text-transform: uppercase; color: var(--ink-2); margin-right: -6px; padding-bottom: 4px; }
 .hs-meta { font-size: 14px; line-height: 1.45; color: var(--ink-2); padding-bottom: 2px; }
 .hs-meta s { color: var(--ink-3); text-decoration-thickness: 1px; }
 .hs-link { display: inline-block; margin-top: 22px; font-family: var(--head); font-weight: 700; font-size: 13px; letter-spacing: .12em; text-transform: uppercase; color: var(--ink); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 6px; transition: text-underline-offset .2s; }

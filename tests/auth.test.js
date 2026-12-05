@@ -65,7 +65,9 @@ const { POST: checkout } = await import("../api/checkout.js");
 const { forgetTabs } = await import("../lib/sheets.js");
 const { SHOP } = await import("../lib/shop-config.js");
 SHOP.saleEvent.active = false;   // these tests check admin sale prices against full catalogue prices
-beforeEach(() => { reset(); forgetTabs(); });
+const { forgetPromotions } = await import("../lib/promotions.js");
+const { GET: catalogApi } = await import("../api/catalog.js");
+beforeEach(() => { reset(); forgetTabs(); forgetPromotions(); });
 
 test("passwords are hashed and verified; sessions can't be forged", () => {
   const h = auth.hashPassword("correct horse battery");
@@ -174,4 +176,42 @@ test("admin overview names a badly pasted Stripe setting", async () => {
   assert.ok(d.insights.some((i) => i.level === "urgent" && /GST_RATE_ID isn't in the right format|rejected the secret key/.test(i.title)));
   assert.equal(d.health.stripeOk, false);
   delete process.env.STRIPE_GST_RATE_ID;
+});
+
+test("admin promotions: pick shoes and prices for the sale, set the landing-page shoe; checkout follows", async () => {
+  const c = cookieOf(await admin.POST(post("/api/admin?a=login", { credential: idToken("boss@yolo.example") })));
+  const buy = async (slug, colour) => {
+    stripeCalls.length = 0;
+    const res = await checkout(new Request(ORIGIN + "/api/checkout", { method: "POST", body: JSON.stringify({ items: [{ slug, colour, size: 41, qty: 1 }] }) }));
+    assert.equal(res.status, 200, await res.clone().text());
+    return Number(stripeCalls[0].match(/unit_amount\]=(\d+)/)[1]) / 100;
+  };
+  const before = await (await admin.GET(get("/api/admin?a=promotions", c))).json();
+  assert.equal(before.saved, false);
+  assert.ok(before.products.length > 20);
+
+  // a price that isn't a discount is refused, and nothing is saved
+  let res = await admin.POST(post("/api/admin?a=promotions", { sale: { active: true, name: "End of Year Sale", items: { odin: 95 } }, hero: { slug: "odin", number: "No.1", label: "Best seller" } }, c));
+  assert.equal(res.status, 400);
+  assert.match((await res.json()).error, /lower than its normal price/);
+
+  // Odin on sale at A$55, the hero becomes Odin with "No.2 / New in"
+  res = await admin.POST(post("/api/admin?a=promotions", { sale: { active: true, name: "End of Year Sale", items: { odin: 55 } }, hero: { slug: "odin", number: "No.2", label: "New in" } }, c));
+  assert.equal(res.status, 200, await res.clone().text());
+  assert.ok(tabs["Website Settings"].length === 2);
+  assert.match(JSON.stringify(tabs["Admin Log"]), /added to sale: Odin A\$55/);
+  assert.equal(await buy("odin", "patent-tan"), 55);
+  const cat = await (await catalogApi()).json();
+  assert.deepEqual(cat.promo.hero, { slug: "odin", number: "No.2", label: "New in" });
+  assert.equal(cat.products.find((p) => p.slug === "odin").promo, 55);
+  assert.equal(cat.products.find((p) => p.slug === "eden").promo, null);   // only the ticked shoes are in the sale
+
+  // switching the sale off puts the normal price back
+  res = await admin.POST(post("/api/admin?a=promotions", { sale: { active: false, name: "End of Year Sale", items: { odin: 55 } }, hero: { slug: "odin", number: "", label: "" } }, c));
+  assert.equal(res.status, 200);
+  assert.equal(await buy("odin", "patent-tan"), 90);
+  assert.match(JSON.stringify(tabs["Admin Log"]), /sale switched off/);
+
+  // not signed in -> refused
+  assert.equal((await admin.POST(post("/api/admin?a=promotions", { sale: { active: false, items: {} }, hero: { slug: "odin" } }))).status, 401);
 });

@@ -41,7 +41,7 @@ function signInScreen(msg = "") {
 }
 
 // ---------------- layout ----------------
-const NAV = [["overview", "Overview"], ["orders", "Orders"], ["inventory", "Inventory"], ["products", "Products"], ["customers", "Customers"], ["log", "Activity"], ["3d", "3D model"]];
+const NAV = [["overview", "Overview"], ["orders", "Orders"], ["inventory", "Inventory"], ["products", "Products"], ["promotions", "Promotions"], ["customers", "Customers"], ["log", "Activity"], ["3d", "3D model"]];
 function shell() {
   root.className = "adm";
   root.innerHTML = `
@@ -62,7 +62,7 @@ function go(v) {
   root.querySelectorAll("[data-v]").forEach((b) => b.setAttribute("aria-current", String(b.dataset.v === v)));
   const main = document.getElementById("adm-main");
   main.innerHTML = `<p class="adm-loading">Loading…</p>`;
-  ({ overview, orders, inventory, products, customers, log, "3d": threeD })[v](main).catch((e) => { if (e.message !== "signed out") main.innerHTML = `<p class="adm-err">${esc(e.message)}</p>`; });
+  ({ overview, orders, inventory, products, promotions, customers, log, "3d": threeD })[v](main).catch((e) => { if (e.message !== "signed out") main.innerHTML = `<p class="adm-err">${esc(e.message)}</p>`; });
 }
 function toast(t) { const el = root.querySelector(".adm-toast"); el.textContent = t; el.classList.add("on"); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove("on"), 3500); }
 const head = (title, sub = "", right = "") => `<header class="adm-head"><div><h1>${title}</h1>${sub ? `<p>${sub}</p>` : ""}</div><div class="adm-head-r">${right}</div></header>`;
@@ -608,6 +608,106 @@ async function editProduct(main, p) {
       toast(isNew ? `${r.product.name} added.` : `${r.product.name} saved. Live in the shop within a minute.`);
       go("products");
     } catch (x) { err.textContent = x.message; btn.disabled = false; }
+  });
+}
+
+// ---------------- promotions: landing-page shoe + sale ----------------
+// Saved to the "Website Settings" tab; the shop and checkout read it (lib/promotions.js).
+async function promotions(main) {
+  const { promo, saved, products } = await api("promotions");
+  const shown = products.filter((p) => !p.hidden);
+  const items = { ...promo.sale.items };                       // slug -> sale price (ticked shoes)
+  const pct = (p, n) => (n > 0 && n < p.price ? `−${Math.round((1 - n / p.price) * 100)}%` : "");
+  main.innerHTML = head("Promotions", `Choose the landing-page shoe and run sales. Changes are live in the shop within a minute.${saved ? "" : " (Showing the built-in defaults; nothing saved here yet.)"}`) + `
+    <form class="adm-form" novalidate>
+      <section class="adm-card">
+        <h2>Landing page <small>the big shoe at the top of the home page</small></h2>
+        <div class="adm-grid3">
+          <label>Shoe<select name="heroSlug">${shown.map((p) => `<option value="${esc(p.slug)}"${p.slug === promo.hero.slug ? " selected" : ""}>${esc(p.name)}</option>`).join("")}</select></label>
+          <label>Number <small>e.g. No.1, leave empty for none</small><input name="heroNumber" maxlength="8" value="${esc(promo.hero.number)}" placeholder="No.1"></label>
+          <label>Words <small>e.g. Best seller, New in</small><input name="heroLabel" maxlength="28" value="${esc(promo.hero.label)}" placeholder="Best seller"></label>
+        </div>
+        <div class="adm-hero-prev" aria-label="Preview"><p data-o="hp-eyebrow"></p><strong data-o="hp-name"></strong></div>
+      </section>
+      <section class="adm-card">
+        <h2>Sale</h2>
+        <div class="adm-grid3">
+          <label class="adm-check adm-switch"><input type="checkbox" name="saleOn"${promo.sale.active ? " checked" : ""}> Sale is on</label>
+          <label>Sale name <small>shown on the site</small><input name="saleName" maxlength="40" value="${esc(promo.sale.name)}" placeholder="End of Year Sale"></label>
+          <div class="adm-apply"><label>Price for ticked shoes (A$)<input name="bulk" type="number" min="1" step="1" placeholder="60"></label><button class="adm-btn" type="button" data-a="bulk">Apply</button></div>
+        </div>
+        <div class="adm-quick">
+          <span>Tick a whole category:</span>
+          ${Object.entries(CATS).map(([k, l]) => `<button class="adm-chip" type="button" data-cat="${k}">${l}</button>`).join("")}
+          <button class="adm-chip" type="button" data-cat="none">Untick all</button>
+          <input class="adm-search" type="search" placeholder="Find a shoe…" aria-label="Find a shoe" data-o="q">
+        </div>
+        <div class="adm-table-wrap"><table class="adm-table adm-sale">
+          <thead><tr><th><span class="sr">In sale</span></th><th>Shoe</th><th>Normal price</th><th>Sale price (A$)</th><th>Saving</th></tr></thead>
+          <tbody data-o="rows"></tbody>
+        </table></div>
+        <p class="adm-help" data-o="count"></p>
+      </section>
+      <p class="adm-err" role="alert" data-o="err"></p>
+      <div class="adm-row sticky"><button class="adm-btn" type="button" data-a="reset">Undo changes</button><button class="adm-btn primary" type="submit">Save promotions</button></div>
+    </form>`;
+  const form = main.querySelector("form"), tbody = main.querySelector('[data-o="rows"]');
+  const heroPrev = () => {
+    const p = shown.find((x) => x.slug === form.heroSlug.value);
+    const n = form.heroNumber.value.trim(), l = form.heroLabel.value.trim();
+    main.querySelector('[data-o="hp-eyebrow"]').innerHTML = `${n ? `<b>${esc(n)}</b>` : ""}${l ? `<span>${esc(l)}</span>` : ""}`;
+    main.querySelector('[data-o="hp-name"]').textContent = (p?.name || "").replace(/\s+boot$/i, "");
+  };
+  ["heroSlug", "heroNumber", "heroLabel"].forEach((f) => form[f].addEventListener("input", heroPrev)); heroPrev();
+  const count = () => {
+    const n = Object.keys(items).length;
+    main.querySelector('[data-o="count"]').textContent = `${n} shoe${n === 1 ? "" : "s"} ticked for the sale${form.saleOn.checked ? "" : " (the sale is off, so the shop shows normal prices)"}.`;
+  };
+  const rowHtml = (p) => {
+    const on = p.slug in items, v = items[p.slug] ?? "";
+    return `<tr data-slug="${esc(p.slug)}" class="${on ? "on" : ""}${p.hidden ? " muted" : ""}">
+      <td><input type="checkbox" data-f="on"${on ? " checked" : ""} aria-label="Put ${esc(p.name)} in the sale"></td>
+      <td><span class="adm-shoe"><img src="${esc(p.image)}" alt="" loading="lazy"><span><b>${esc(p.name)}</b><small>${esc(CATS[p.category] || p.category)}${p.hidden ? " · hidden" : ""}${p.sale ? ` · own sale price ${aud(p.sale)} (Products)` : ""}</small></span></span></td>
+      <td>${aud(p.price)}</td>
+      <td><input type="number" data-f="price" min="1" step="1" value="${esc(v)}" ${on ? "" : "disabled"} aria-label="Sale price for ${esc(p.name)}"></td>
+      <td class="adm-pct">${on ? pct(p, Number(v)) : ""}</td></tr>`;
+  };
+  const render = () => {
+    const q = main.querySelector('[data-o="q"]').value.toLowerCase();
+    tbody.innerHTML = products.filter((p) => (p.name + " " + p.category).toLowerCase().includes(q)).map(rowHtml).join("");
+    count();
+  };
+  tbody.addEventListener("input", (e) => {
+    const tr = e.target.closest("tr"), p = products.find((x) => x.slug === tr.dataset.slug);
+    if (e.target.dataset.f === "on") {
+      if (e.target.checked) items[p.slug] = Number(form.bulk.value) || items[p.slug] || ""; else delete items[p.slug];
+      tr.outerHTML = rowHtml(p); count(); return;
+    }
+    items[p.slug] = e.target.value === "" ? "" : Number(e.target.value);
+    tr.querySelector(".adm-pct").textContent = pct(p, Number(e.target.value));
+  });
+  main.querySelector('[data-o="q"]').addEventListener("input", render);
+  main.querySelectorAll("[data-cat]").forEach((b) => b.addEventListener("click", () => {
+    if (b.dataset.cat === "none") Object.keys(items).forEach((k) => delete items[k]);
+    else products.filter((p) => p.category === b.dataset.cat && !p.hidden).forEach((p) => { if (!(p.slug in items)) items[p.slug] = Number(form.bulk.value) || ""; });
+    render();
+  }));
+  main.querySelector('[data-a="bulk"]').addEventListener("click", () => {
+    const n = Number(form.bulk.value);
+    if (!(n > 0)) { form.bulk.focus(); return; }
+    Object.keys(items).forEach((k) => { items[k] = n; }); render();
+  });
+  form.saleOn.addEventListener("change", count);
+  main.querySelector('[data-a="reset"]').addEventListener("click", () => go("promotions"));
+  render();
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const err = main.querySelector('[data-o="err"]'); err.textContent = "";
+    const body = { sale: { active: form.saleOn.checked, name: form.saleName.value, items },
+      hero: { slug: form.heroSlug.value, number: form.heroNumber.value, label: form.heroLabel.value } };
+    const btn = form.querySelector('[type="submit"]'); btn.disabled = true;
+    try { await api("promotions", body); toast("Promotions saved. Live in the shop within a minute."); go("promotions"); }
+    catch (x) { err.textContent = x.message; btn.disabled = false; }
   });
 }
 
