@@ -41,7 +41,7 @@ function signInScreen(msg = "") {
 }
 
 // ---------------- layout ----------------
-const NAV = [["overview", "Overview"], ["orders", "Orders"], ["inventory", "Inventory"], ["products", "Products"], ["customers", "Customers"], ["log", "Activity"]];
+const NAV = [["overview", "Overview"], ["orders", "Orders"], ["inventory", "Inventory"], ["products", "Products"], ["customers", "Customers"], ["log", "Activity"], ["3d", "3D model"]];
 function shell() {
   root.className = "adm";
   root.innerHTML = `
@@ -62,10 +62,41 @@ function go(v) {
   root.querySelectorAll("[data-v]").forEach((b) => b.setAttribute("aria-current", String(b.dataset.v === v)));
   const main = document.getElementById("adm-main");
   main.innerHTML = `<p class="adm-loading">Loading…</p>`;
-  ({ overview, orders, inventory, products, customers, log })[v](main).catch((e) => { if (e.message !== "signed out") main.innerHTML = `<p class="adm-err">${esc(e.message)}</p>`; });
+  ({ overview, orders, inventory, products, customers, log, "3d": threeD })[v](main).catch((e) => { if (e.message !== "signed out") main.innerHTML = `<p class="adm-err">${esc(e.message)}</p>`; });
 }
 function toast(t) { const el = root.querySelector(".adm-toast"); el.textContent = t; el.classList.add("on"); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove("on"), 3500); }
 const head = (title, sub = "", right = "") => `<header class="adm-head"><div><h1>${title}</h1>${sub ? `<p>${sub}</p>` : ""}</div><div class="adm-head-r">${right}</div></header>`;
+
+// ---------------- 3D model (hidden from customers until it's right) ----------------
+// Each version is a frozen copy of the try-on page at that point (tools/tryon/snapshot_version.py); "current" runs
+// the live code in assets/js/walker3d.js. The preview pages only show themselves to a signed-in admin.
+const VERSIONS_3D = [
+  ["current", "Current (live code)", "Standing model; picking a shoe changes the shoes on the model. 5 Dec 2026"],
+  ["v5-rebuild", "Rebuilt model and studio shoes", "Walk and stand, studio sneaker/derby. 25 Nov 2026"],
+  ["v4-standing", "Standing model, cloth and skin", "Standing by default, walk optional. 25 Nov 2026"],
+  ["v3-walker", "First realistic model, with walk", "Women's and men's models, casual/formal. 25 Nov 2026"],
+  ["v2-mannequin", "Sculpted mannequin with tee and trousers", "Mannequin with a 3D shoe and to-scale foot. 24 Nov 2026"],
+  ["v1-first-draft", "First draft: mannequin wearing a 3D shoe", "The first version. 24 Nov 2026"],
+];
+async function threeD(main) {
+  const opt = (sel) => VERSIONS_3D.map(([k, l]) => `<option value="${k}" ${k === sel ? "selected" : ""}>${esc(l)}</option>`).join("");
+  const frame = (k) => `<iframe class="adm-3d-frame" src="/yolo-admin-3d-${k}" title="3D preview: ${esc(k)}" loading="lazy"></iframe>`;
+  main.innerHTML = head("3D model", "Hidden from customers. Only admins can open these previews. Compare the versions here; when one is right we put it back on the Try on page.") + `
+    <section class="adm-card adm-3d-list">
+      <h2>Versions</h2>
+      <ul>${VERSIONS_3D.map(([k, l, d]) => `<li><div><b>${esc(l)}</b><small>${esc(d)}</small></div><a class="adm-btn" href="/yolo-admin-3d-${k}" target="_blank" rel="noopener">Open full page</a></li>`).join("")}</ul>
+    </section>
+    <section class="adm-card">
+      <h2>Side by side</h2>
+      <div class="adm-3d-compare">
+        <div><select data-side="0" aria-label="Left version">${opt("v1-first-draft")}</select>${frame("v1-first-draft")}</div>
+        <div><select data-side="1" aria-label="Right version">${opt("current")}</select>${frame("current")}</div>
+      </div>
+    </section>`;
+  main.querySelectorAll(".adm-3d-compare select").forEach((s) => s.addEventListener("change", () => {
+    s.nextElementSibling.src = `/yolo-admin-3d-${s.value}`;
+  }));
+}
 
 // ---------------- charts (SVG, single series, hover tooltips) ----------------
 function barChart(points, { fmt = (v) => v, label = (p) => p.x, height = 220, title = "", width = 760 } = {}) {

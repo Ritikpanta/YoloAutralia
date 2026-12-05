@@ -290,3 +290,15 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .adm-cmd-help .ex { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .adm-cmd-help .ex button { font: 12.5px ui-monospace, Menlo, monospace; border: 1px solid var(--line); background: var(--card); border-radius: 8px; padding: 4px 8px; cursor: pointer; }
 .adm-cmd-help .ex button:hover { border-color: var(--ink); }
+
+/* 3D model previews */
+.adm-3d-list ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.adm-3d-list li { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 0; border-top: 1px solid #eee; }
+.adm-3d-list li:first-child { border-top: 0; }
+.adm-3d-list b { display: block; }
+.adm-3d-list small { color: #666; }
+.adm-3d-compare { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.adm-3d-compare select { width: 100%; margin-bottom: 8px; padding: 8px 10px; border: 1px solid #ccc; border-radius: 8px; font: inherit; }
+.adm-3d-frame { width: 100%; height: 78vh; min-height: 560px; border: 1px solid #ddd; border-radius: 12px; background: #fafafa; }
+@media (max-width: 900px) { .adm-3d-compare { grid-template-columns: 1fr; } }
+.adm-3d-list a.adm-btn { display: inline-flex; align-items: center; white-space: nowrap; text-decoration: none; color: var(--ink); }

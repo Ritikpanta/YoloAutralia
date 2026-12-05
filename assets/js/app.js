@@ -435,7 +435,7 @@ function initProduct() {
       <p class="size-note" id="size-note"></p>
       <div class="enquire">
         <button class="btn btn-primary" id="add-btn" type="button">Add to cart</button>
-        <a class="btn" id="try-btn" href="#try-on">Try it on in 3D</a>
+        <a class="btn" id="try-btn" href="#try-on">Find my size</a>
       </div>
       <p class="size-note" id="add-msg" role="status"></p>
       <ul class="pdp-points">

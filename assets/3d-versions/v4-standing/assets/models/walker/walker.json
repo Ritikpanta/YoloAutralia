@@ -1,0 +1,22 @@
+{
+ "F": {
+  "walk": {
+   "speed": 0.6831,
+   "stride": 0.751,
+   "frames": 33
+  },
+  "leg_m": 0.751,
+  "height_m": 1.571,
+  "size_mb": 1.72
+ },
+ "M": {
+  "walk": {
+   "speed": 0.8054,
+   "stride": 0.886,
+   "frames": 33
+  },
+  "leg_m": 0.886,
+  "height_m": 1.751,
+  "size_mb": 1.67
+ }
+}

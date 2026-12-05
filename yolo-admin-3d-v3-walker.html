@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+  <meta name="robots" content="noindex, nofollow">
+  <script src="/assets/js/yolo-admin-gate.js"></script>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>3D preview: First realistic model, with walk — YOLO admin</title>
+  <meta name="description" content="Find your YOLO size from your height, weight and foot length, see the shoes on a figure scaled to you, or try them over your own feet with your phone camera.">
+  <meta name="theme-color" content="#ffffff">
+  <link rel="icon" href="/assets/img/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:wght@600;700;800;900&family=Poppins:wght@300&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/3d-versions/v3-walker/assets/css/styles.css?v=10">
+  <link rel="stylesheet" href="/assets/3d-versions/v3-walker/assets/css/tryon.css?v=11">
+  <script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }</script>
+  <style>.adm3d-banner{margin:0;padding:10px 20px;background:#111;color:#fff;font:600 13px/1.4 Inter,system-ui,sans-serif;text-align:center}</style>
+</head>
+<body data-page="try-on">
+  <header class="site-header" id="site-header"></header>
+  <main>
+    <p class="adm3d-banner">Admin preview · First realistic model, with walk · 25 Nov 2026 · not shown to customers</p>
+    <section class="page-head">
+      <div class="wrap">
+        <p class="eyebrow">Try it on</p>
+        <h1>See it on you</h1>
+        <p class="lede" style="margin-top:16px">Enter your height, weight and foot length. We'll work out your size and build a 3D model of you wearing the shoe. Drag it to rotate. On a phone you can also try the shoe over your own feet with your camera.</p>
+      </div>
+    </section>
+
+    <section class="walker-section" aria-labelledby="walker-title">
+      <div class="wrap">
+        <h2 id="walker-title" class="sr-only">See the outfit on a walking model</h2>
+        <p class="eyebrow">On the move</p>
+        <p class="lede" style="margin:0 0 22px">Watch it walk. Switch between the women's and men's model, try the casual or the formal outfit, set the height and weight, and drag to look from any side.</p>
+        <div id="walker-root"></div>
+      </div>
+    </section>
+
+    <div class="wrap" style="padding-bottom:110px"><div id="fit-root"></div></div>
+  </main>
+
+  <!-- Camera try-on -->
+  <div class="cam" id="cam" hidden aria-modal="true" role="dialog" aria-label="Try with your camera">
+    <video id="cam-video" playsinline muted autoplay></video>
+    <img id="cam-shoe" alt="" draggable="false">
+    <div class="cam-top">
+      <p>Point your camera at your feet. Drag the shoe over your foot, then pinch or use the sliders to match the size.</p>
+      <button class="icon-btn" type="button" id="cam-close" aria-label="Close camera">×</button>
+    </div>
+    <div class="cam-controls">
+      <label>Size <input type="range" id="cam-scale" min="0.2" max="2.5" step="0.01" value="1"></label>
+      <label>Turn <input type="range" id="cam-rot" min="-60" max="60" step="1" value="0"></label>
+      <button class="btn" type="button" id="cam-flip">Flip</button>
+      <button class="btn btn-primary" type="button" id="cam-snap">Take photo</button>
+    </div>
+    <div class="cam-shot" id="cam-shot" hidden>
+      <img id="cam-shot-img" alt="Your try-on photo">
+      <div class="cam-shot-actions"><a class="btn btn-primary" id="cam-save" download="yolo-try-on.jpg">Save photo</a><button class="btn" type="button" id="cam-retake">Retake</button></div>
+    </div>
+    <p class="cam-msg" id="cam-msg" hidden></p>
+  </div>
+
+  <footer class="site-footer" id="site-footer"></footer>
+  <script src="/assets/3d-versions/v3-walker/assets/js/config.js?v=10"></script>
+  <script type="module" src="/assets/3d-versions/v3-walker/lib/catalog.js?v=10"></script>
+  <script type="module" src="/assets/3d-versions/v3-walker/lib/shop-config.js?v=10"></script>
+  <script type="module" src="/assets/3d-versions/v3-walker/assets/js/app.js?v=10"></script>
+  <script type="module" src="/assets/3d-versions/v3-walker/assets/js/tryon.js?v=10"></script>
+  <script type="module">
+    import { mountWalker } from "/assets/3d-versions/v3-walker/assets/js/walker3d.js?v=11";
+    import { PRODUCTS } from "/assets/3d-versions/v3-walker/lib/catalog.js?v=10";
+    mountWalker(document.getElementById("walker-root"), { products: PRODUCTS });
+  </script>
+</body>
+</html>

@@ -40,6 +40,15 @@
           "value": "no-store"
         }
       ]
+    },
+    {
+      "source": "/assets/3d-versions/(.*)",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow"
+        }
+      ]
     }
   ]
 }

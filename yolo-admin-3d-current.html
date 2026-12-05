@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+  <meta name="robots" content="noindex, nofollow">
+  <script src="/assets/js/yolo-admin-gate.js"></script>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>3D preview: current — YOLO admin</title>
+  <meta name="description" content="See YOLO on a realistic 3D model, find your size from your height, weight and foot length, or try the shoes over your own feet with your phone camera.">
+  <meta name="theme-color" content="#ffffff">
+  <link rel="icon" href="/assets/img/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:wght@600;700;800;900&family=Poppins:wght@300&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/css/styles.css?v=13">
+  <link rel="stylesheet" href="/assets/css/tryon.css?v=15">
+  <script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }</script>
+  <style>.adm3d-banner{margin:0;padding:10px 20px;background:#111;color:#fff;font:600 13px/1.4 Inter,system-ui,sans-serif;text-align:center}</style>
+</head>
+<body data-page="try-on">
+  <header class="site-header" id="site-header"></header>
+  <main>
+    <p class="adm3d-banner">Admin preview · current 3D model (live code) · not shown to customers</p>
+    <section class="walker-section" aria-labelledby="walker-title">
+      <div class="wrap">
+        <h2 id="walker-title" class="sr-only">See the look on a 3D model</h2>
+        <p class="eyebrow">The look</p>
+        <p class="lede" style="margin:0 0 22px">Switch between the women's and men's model, try the casual or the formal outfit, set the height, weight and shoe size, pick one of our shoes to put it on, and drag to look from any side.</p>
+        <div id="walker-root"></div>
+      </div>
+    </section>
+
+  </main>
+  <footer class="site-footer" id="site-footer"></footer>
+  <script src="/assets/js/config.js?v=10"></script>
+  <script type="module" src="/lib/catalog.js?v=10"></script>
+  <script type="module" src="/lib/shop-config.js?v=11"></script>
+  <script type="module" src="/lib/live-catalog.js?v=12"></script>
+  <script type="module" src="/assets/js/app.js?v=13"></script>
+  <script type="module">
+    import { mountWalker } from "/assets/js/walker3d.js?v=15";
+    await (window.YOLO_CATALOG_READY || null);
+    mountWalker(document.getElementById("walker-root"), { products: window.YOLO_PRODUCTS || [] });
+  </script>
+</body>
+</html>
