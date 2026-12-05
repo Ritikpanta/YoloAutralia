@@ -377,10 +377,25 @@ let lastUndo = null, slashKeyWired = false;
 try { cmdHistory.push(...JSON.parse(localStorage.getItem("yolo-cmd-history") || "[]").slice(-50)); } catch {}
 const cmdMsgHtml = (m) => `<li class="${m.who} ${m.kind || ""}"><span class="who">${m.who === "you" ? esc(me?.name?.split(" ")[0] || "You") : "Stock bot"}</span>
   <div class="body">${m.html}</div></li>`;
+// The stock console can be folded away; the choice is remembered in this browser.
+const CMD_OPEN_KEY = "yolo-admin-cmd-open";
+const cmdOpen = () => { try { return localStorage.getItem(CMD_OPEN_KEY) !== "0"; } catch { return true; } };
+function setCmdOpen(open) {
+  try { localStorage.setItem(CMD_OPEN_KEY, open ? "1" : "0"); } catch {}
+  const box = document.querySelector(".adm-cmd"); if (!box) return;
+  box.classList.toggle("closed", !open);
+  box.querySelector(".adm-cmd-body").hidden = !open;
+  box.querySelector(".adm-cmd-toggle").setAttribute("aria-expanded", String(open));
+}
 function cmdConsoleHtml() {
   const intro = `Type a command and press Enter, e.g. <code>/add 3 axel brown 42</code> or <code>/sell polo black 41</code>. Click <b>i</b> for every command.`;
-  return `<section class="adm-cmd" aria-label="Stock commands">
-    <div class="adm-cmd-top"><b># stock</b><small>Changes save to ${esc(SHEET_TAB)} straight away · <kbd>/</kbd> to focus · <kbd>↑</kbd> last command</small></div>
+  const open = cmdOpen();
+  return `<section class="adm-cmd${open ? "" : " closed"}" aria-label="Stock commands">
+    <button type="button" class="adm-cmd-top adm-cmd-toggle" aria-expanded="${open}" aria-controls="cmd-body">
+      <b># stock</b><small>Changes save to ${esc(SHEET_TAB)} straight away · <kbd>/</kbd> to focus · <kbd>↑</kbd> last command</small>
+      <span class="adm-cmd-chev" aria-hidden="true"></span><span class="sr">${open ? "Hide" : "Show"} stock commands</span>
+    </button>
+    <div class="adm-cmd-body" id="cmd-body"${open ? "" : " hidden"}>
     <ol class="adm-cmd-log" role="log" aria-live="polite">${cmdLog.length ? cmdLog.map(cmdMsgHtml).join("") : `<li class="bot info"><span class="who">Stock bot</span><div class="body">${intro}</div></li>`}</ol>
     <form class="adm-cmd-bar" autocomplete="off">
       <ul class="adm-cmd-sug" role="listbox" id="cmd-sug" hidden></ul>
@@ -390,6 +405,7 @@ function cmdConsoleHtml() {
       <button type="submit" class="adm-cmd-go" aria-label="Run command">Send</button>
     </form>
     <p class="adm-cmd-preview" aria-live="polite"></p>
+    </div>
     <dialog class="adm-dialog adm-cmd-help" data-o="cmdhelp"></dialog>
   </section>`;
 }
@@ -400,6 +416,9 @@ function wireCmdConsole(main, { applyRows, pending, categories }) {
   const list = box.querySelector(".adm-cmd-sug"), preview = box.querySelector(".adm-cmd-preview"), help = box.querySelector('[data-o="cmdhelp"]');
   const rows = () => inventoryRows.map((r) => ({ ...r, category: r.sheetCategory }));
   const scroll = () => { log.scrollTop = log.scrollHeight; };
+  box.querySelector(".adm-cmd-toggle").addEventListener("click", () => {
+    const open = box.classList.contains("closed"); setCmdOpen(open); if (open) { input.focus(); scroll(); }
+  });
   const say = (who, html, kind = "") => {
     if (!cmdLog.length) log.innerHTML = "";
     const m = { who, html, kind }; cmdLog.push(m); if (cmdLog.length > 80) cmdLog.shift();
@@ -463,7 +482,7 @@ function wireCmdConsole(main, { applyRows, pending, categories }) {
     slashKeyWired = true;
     document.addEventListener("keydown", (e) => {
       if (e.key !== "/" || view !== "inventory" || e.ctrlKey || e.metaKey || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName) || document.querySelector("dialog[open]")) return;
-      const i = document.querySelector(".adm-cmd input"); if (i) { e.preventDefault(); i.focus(); i.value = "/"; i.dispatchEvent(new Event("input")); }
+      const i = document.querySelector(".adm-cmd input"); if (i) { e.preventDefault(); setCmdOpen(true); i.focus(); i.value = "/"; i.dispatchEvent(new Event("input")); }
     });
   }
 

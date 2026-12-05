@@ -336,3 +336,14 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .adm-pctin i { font-style: normal; color: var(--ink-3); }
 .adm-sale input[data-f="pct"] { width: 76px !important; }
 .adm-sale input.edited { border-color: var(--ink) !important; font-weight: 700; }
+
+/* Stock console: the header folds the console open and closed */
+.adm-cmd-toggle { all: unset; box-sizing: border-box; cursor: pointer; display: flex; align-items: baseline; gap: 12px; width: 100%; }
+.adm-cmd-toggle:focus-visible { outline: 2px solid #fff; outline-offset: 4px; border-radius: 6px; }
+.adm-cmd-toggle small { margin-left: auto; }
+.adm-cmd-chev { width: 9px; height: 9px; border-right: 2px solid #fff; border-bottom: 2px solid #fff; transform: translateY(-2px) rotate(45deg); transition: transform .2s; flex: none; align-self: center; }
+.adm-cmd.closed .adm-cmd-chev { transform: rotate(-45deg); }
+.adm-cmd.closed { padding-bottom: 14px; }
+.adm-cmd-body { display: grid; gap: 10px; }
+.adm-cmd-body[hidden] { display: none; }
+@media (max-width: 700px) { .adm-cmd-toggle small { display: none; } }
