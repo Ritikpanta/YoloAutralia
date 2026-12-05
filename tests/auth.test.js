@@ -63,6 +63,8 @@ const account = await import("../api/account.js");
 const admin = await import("../api/admin.js");
 const { POST: checkout } = await import("../api/checkout.js");
 const { forgetTabs } = await import("../lib/sheets.js");
+const { SHOP } = await import("../lib/shop-config.js");
+SHOP.saleEvent.active = false;   // these tests check admin sale prices against full catalogue prices
 beforeEach(() => { reset(); forgetTabs(); });
 
 test("passwords are hashed and verified; sessions can't be forged", () => {

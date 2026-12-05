@@ -47,9 +47,11 @@ const { POST: checkout } = await import("../api/checkout.js");
 const { GET: stock } = await import("../api/stock.js");
 const { POST: webhook } = await import("../api/stripe-webhook.js");
 const { formEncode } = await import("../lib/stripe.js");
+const { SHOP } = await import("../lib/shop-config.js");
+const SALE_ON = SHOP.saleEvent.active;
 const req = (items) => new Request("https://yolo.example/api/checkout", { method: "POST", body: JSON.stringify({ items }) });
 
-beforeEach(resetSheet);
+beforeEach(() => { resetSheet(); SHOP.saleEvent.active = false; });   // full-price tests; the sale has its own test
 
 test("checkout prices from the catalogue, adds flat shipping under the threshold", async () => {
   const res = await checkout(req([{ slug: "odin", colour: "patent-tan", size: 41, qty: 1, unit: 1 }]));
@@ -66,6 +68,15 @@ test("free shipping at or over A$150", async () => {
   const res = await checkout(req([{ slug: "odin", colour: "patent-tan", size: 40, qty: 1 }, { slug: "odin", colour: "patent-tan", size: 41, qty: 1 }]));
   assert.equal(res.status, 200);
   assert.match(stripeCalls[0], /fixed_amount\]\[amount\]=0&/);
+});
+
+test("store-wide sale: checkout charges the category sale price, boots stay full price", async () => {
+  SHOP.saleEvent.active = true;
+  const res = await checkout(req([{ slug: "odin", colour: "patent-tan", size: 41, qty: 1 }, { slug: "atlas-chelseaboots", size: 41, qty: 1, note: "Matte black" }]));
+  assert.equal(res.status, 200);
+  assert.match(stripeCalls[0], /line_items\[0\]\[price_data\]\[unit_amount\]=6000/);   // formals A$90 -> A$60
+  assert.match(stripeCalls[0], /line_items\[1\]\[price_data\]\[unit_amount\]=9500/);   // boots not in the sale
+  SHOP.saleEvent.active = SALE_ON;
 });
 
 test("rejects sizes that are out of stock in the sheet", async () => {

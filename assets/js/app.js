@@ -31,6 +31,16 @@ const offer = CFG.offer || {};
 const priceNow = window.YOLO_PRICE_OF || ((p) => p.price); // same rule the checkout server uses
 const onSale = (p) => priceNow(p) < p.price;
 const priceHTML = (p) => (onSale(p) ? `${aud(priceNow(p))}<s>${aud(p.price)}</s>` : aud(p.price));
+// Store-wide sale (lib/shop-config.js -> saleEvent). Only "on" while at least one product is actually cheaper.
+const SALE = SHOP.saleEvent?.active ? SHOP.saleEvent : null;
+const saleList = () => (SALE ? PRODUCTS.filter((p) => SALE.prices?.[p.category] && onSale(p)) : []);
+// Genuine before/after range for the sale products, e.g. { from: 60, wasLow: 80, wasHigh: 90 }
+function saleRange() {
+  const list = saleList(); if (!list.length) return null;
+  const was = list.map((p) => p.price), now = list.map(priceNow);
+  return { from: Math.min(...now), wasLow: Math.min(...was), wasHigh: Math.max(...was) };
+}
+const wasText = (r) => (r.wasLow === r.wasHigh ? aud(r.wasHigh) : `${aud(r.wasLow)}–${aud(r.wasHigh)}`);
 
 /* =========================================================
    Cart (stored in this browser; checkout re-prices on the server)
@@ -151,7 +161,13 @@ function renderChrome() {
   const logo = `<a class="brand" href="/" aria-label="YOLO Australia home"><span class="logo" aria-hidden="true"><span>Y</span><span>O</span><span>L</span><span>O</span></span><span class="wordmark">Australia</span></a>`;
   const header = $("#site-header");
   if (header) {
+    const r = saleRange();
+    const barText = r ? `<b>${esc(SALE.name)}</b><span>${esc(SALE.banner || "")}</span><span class="was-tag">Was ${wasText(r)}</span>` : "";
+    document.body.classList.toggle("sale-on", Boolean(r));
     header.innerHTML = `
+      ${r ? `<a class="sale-bar" href="/shop?c=sale" aria-label="${esc(SALE.name)}: ${esc(SALE.banner || "")}. Shop the sale">
+        <span class="sale-track" aria-hidden="true">${Array(6).fill(`<span class="sale-item">${barText}<em>Shop the sale →</em></span>`).join("")}</span>
+      </a>` : ""}
       <div class="wrap">
         ${logo}
         <nav class="nav" id="nav" aria-label="Main">
@@ -199,7 +215,7 @@ function renderChrome() {
 function productCard(p) {
   const img = mainImg(p);
   const swatches = p.colourways.slice(0, 8).map((c) => `<span class="swatch" style="background:${c.hex}" title="${esc(c.name)}"></span>`).join("");
-  const tag = onSale(p) ? `<span class="badge card-tag"><i></i>Sale</span>` : offer.slug === p.slug ? `<span class="badge card-tag"><i></i>Best seller</span>` : "";
+  const tag = onSale(p) ? `<span class="badge card-tag is-sale"><i></i>Sale</span>` : offer.slug === p.slug ? `<span class="badge card-tag"><i></i>Best seller</span>` : "";
   return `<a class="card tilt reveal" href="/product?m=${encodeURIComponent(p.slug)}">
       <div class="card-media">${tag}<span class="stock-left" data-stock="${esc(p.slug)}" hidden></span>${img ? `<img class="${imgClass(img)}" src="${esc(img)}" alt="${esc(p.name)}" loading="lazy" decoding="async">` : ""}</div>
       <div class="card-body depth-1">
@@ -282,7 +298,17 @@ function initHero() {
   const tryBtn = $("#hero-try"); if (tryBtn) tryBtn.href = `/try-on?m=${encodeURIComponent(p.slug)}`;
   $("#hero-sub").textContent = /boot$/i.test(p.name) ? "Boot" : CATEGORIES[p.category].label;
   $("#hero-desc").textContent = p.description || "";
-  $("#hero-badge").innerHTML = `<i></i>${onSale(p) ? "On sale" : "Best seller"}`;
+  const badge = $("#hero-badge");
+  badge.innerHTML = onSale(p) ? `<i></i>On sale` : `<span class="star" aria-hidden="true">★</span>Best seller<span class="badge-sub">Our most-loved boot</span>`;
+  badge.classList.add("badge-hero");
+  const r = saleRange(), ticket = $("#hero-sale");
+  if (ticket && r) {
+    ticket.hidden = false;
+    ticket.innerHTML = `
+      <span class="tk-label">${esc(SALE.name)}</span>
+      <span class="tk-main"><b>${aud(r.from)}</b><span>Loafers, formals &amp; sneakers<br><s>Was ${wasText(r)}</s></span></span>
+      <a class="tk-cta" href="/shop?c=sale">Shop the sale →</a>`;
+  }
   $("#hero-offer").innerHTML = `<span class="now">${aud(priceNow(p))}</span>${onSale(p) ? `<span class="was">${aud(p.price)}</span>` : ""}${offer.offerNote ? `<span class="note">${esc(offer.offerNote)}</span>` : ""}`;
   $("#hero-cta").href = `/product?m=${encodeURIComponent(p.slug)}`;
 
@@ -361,26 +387,29 @@ function initShop() {
   const grid = $("#shop-grid");
   if (!grid) return;
   const params = new URLSearchParams(location.search);
-  const state = { cat: CATEGORIES[params.get("c")] ? params.get("c") : "all", colour: "all", sort: "featured" };
+  const hasSale = saleList().length > 0;
+  const validCat = (c) => Boolean(CATEGORIES[c]) || (c === "sale" && hasSale);
+  const inCat = (p, c) => c === "all" || (c === "sale" ? saleList().includes(p) : p.category === c);
+  const state = { cat: validCat(params.get("c")) ? params.get("c") : "all", colour: "all", sort: "featured" };
   const colours = Array.from(new Set(PRODUCTS.flatMap((p) => p.colourways.map((c) => c.base)))).filter((c) => c !== "Assorted").sort();
   const catChips = $("#cat-filters");
-  catChips.innerHTML = [["all", "All"], ...Object.entries(CATEGORIES).map(([k, v]) => [k, v.label])]
+  catChips.innerHTML = [["all", "All"], ...(hasSale ? [["sale", "Sale"]] : []), ...Object.entries(CATEGORIES).map(([k, v]) => [k, v.label])]
     .map(([k, l]) => `<button type="button" class="chip" data-cat="${k}" aria-pressed="${state.cat === k}">${l}</button>`).join("");
   const colourSel = $("#colour-filter");
   colourSel.innerHTML = `<option value="all">All colours</option>` + colours.map((c) => `<option value="${c}">${c}</option>`).join("");
-  const showcase = (state.cat === "all" ? PRODUCTS : PRODUCTS.filter((p) => p.category === state.cat)).filter((p) => p.cutout);
+  const showcase = PRODUCTS.filter((p) => inCat(p, state.cat)).filter((p) => p.cutout);
   window.YOLO_SHOWCASE = showcase.slice(0, 12);
   window.dispatchEvent(new Event("shop:showcase"));
   initCarousel(showcase);
 
   function render() {
-    let list = PRODUCTS.filter((p) => (state.cat === "all" || p.category === state.cat) && (state.colour === "all" || p.colourways.some((c) => c.base === state.colour)));
-    if (state.sort === "price-asc") list = list.slice().sort((a, b) => a.price - b.price);
-    if (state.sort === "price-desc") list = list.slice().sort((a, b) => b.price - a.price);
+    let list = PRODUCTS.filter((p) => inCat(p, state.cat) && (state.colour === "all" || p.colourways.some((c) => c.base === state.colour)));
+    if (state.sort === "price-asc") list = list.slice().sort((a, b) => priceNow(a) - priceNow(b));
+    if (state.sort === "price-desc") list = list.slice().sort((a, b) => priceNow(b) - priceNow(a));
     if (state.sort === "name") list = list.slice().sort((a, b) => a.name.localeCompare(b.name));
     grid.innerHTML = list.length ? list.map(productCard).join("") : `<p class="empty">No styles match those filters.</p>`;
     $("#result-count").textContent = `${list.length} style${list.length === 1 ? "" : "s"}`;
-    $("#shop-title").textContent = state.cat === "all" ? "Shop all" : CATEGORIES[state.cat].label;
+    $("#shop-title").textContent = state.cat === "all" ? "Shop all" : state.cat === "sale" ? SALE.name : CATEGORIES[state.cat].label;
     $$(".chip", catChips).forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.cat === state.cat)));
     bindTilt(grid); bindReveal(grid); fillStockTags(grid);
   }
@@ -422,7 +451,7 @@ function initProduct() {
     </div>
     <div>
       <div class="breadcrumb"><a href="/shop">Shop</a> / <a href="/shop?c=${p.category}">${CATEGORIES[p.category].label}</a></div>
-      ${onSale(p) ? `<span class="badge"><i></i>On sale</span>` : offer.slug === p.slug ? `<span class="badge"><i></i>Best seller</span>` : ""}
+      ${onSale(p) ? `<span class="badge is-sale"><i></i>On sale</span>` : offer.slug === p.slug ? `<span class="badge"><i></i>Best seller</span>` : ""}
       <h1>${esc(p.name)}</h1>
       <div class="price-lg">${aud(priceNow(p))}${onSale(p) ? `<s>${aud(p.price)}</s>` : ""}</div>
       ${p.description ? `<p class="desc">${esc(p.description)}</p>` : ""}
