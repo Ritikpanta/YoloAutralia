@@ -4,6 +4,7 @@ const CFG = window.YOLO_CONFIG || {};
 await (window.YOLO_CATALOG_READY || null);           // admin edits (see lib/live-catalog.js)
 const PRODUCTS = window.YOLO_PRODUCTS || [];
 const SHOP = window.YOLO_SHOP || { shipping: { flatRate: 0, freeOver: 0 }, maxQtyPerLine: 5, maxCartLines: 20 };
+const LOW = SHOP.lowStockAt ?? 5;   // "Only N left" at or below this many pairs
 const shippingFor = window.YOLO_SHIPPING_FOR || (() => 0);
 
 const CATEGORIES = {
@@ -200,13 +201,27 @@ function productCard(p) {
   const swatches = p.colourways.slice(0, 8).map((c) => `<span class="swatch" style="background:${c.hex}" title="${esc(c.name)}"></span>`).join("");
   const tag = onSale(p) ? `<span class="badge card-tag"><i></i>Sale</span>` : offer.slug === p.slug ? `<span class="badge card-tag"><i></i>Best seller</span>` : "";
   return `<a class="card tilt reveal" href="/product?m=${encodeURIComponent(p.slug)}">
-      <div class="card-media">${tag}${img ? `<img class="${imgClass(img)}" src="${esc(img)}" alt="${esc(p.name)}" loading="lazy" decoding="async">` : ""}</div>
+      <div class="card-media">${tag}<span class="stock-left" data-stock="${esc(p.slug)}" hidden></span>${img ? `<img class="${imgClass(img)}" src="${esc(img)}" alt="${esc(p.name)}" loading="lazy" decoding="async">` : ""}</div>
       <div class="card-body depth-1">
         <div><h3>${esc(p.name)}</h3><div class="cat">${esc(CATEGORIES[p.category].label)}${p.colourways.length ? ` · ${p.colourways.length} colour${p.colourways.length > 1 ? "s" : ""}` : ""}</div></div>
         <div class="price">${priceHTML(p)}</div>
       </div>
       <div class="swatches">${swatches}</div>
     </a>`;
+}
+
+// "Only N left" on product cards: one request for every product's live total, shared by all grids on the page
+let stockTotals = null;
+function fillStockTags(root = document) {
+  const tags = $$(".stock-left[data-stock]", root); if (!tags.length) return;
+  stockTotals ||= fetch("/api/stock?all=1").then((r) => (r.ok ? r.json() : null)).then((d) => (d && d.live ? d.totals : null)).catch(() => null);
+  stockTotals.then((t) => {
+    if (!t) return;
+    for (const el of tags) {
+      const n = t[el.dataset.stock];
+      if (n > 0 && n <= LOW) { el.textContent = `Only ${n} left`; el.hidden = false; }
+    }
+  });
 }
 
 /* ---------- 3D tilt + reveal ---------- */
@@ -315,6 +330,7 @@ function initHome() {
   if (featured) {
     const picks = ["atlas-chelseaboots", "odin", "polo-horsebit-loafers", "series-001", "capri", "zane-zipper-boot", "monks", "builder-boots"];
     featured.innerHTML = picks.map(bySlug).filter(Boolean).map(productCard).join("");
+    fillStockTags(featured);
   }
 }
 
@@ -366,7 +382,7 @@ function initShop() {
     $("#result-count").textContent = `${list.length} style${list.length === 1 ? "" : "s"}`;
     $("#shop-title").textContent = state.cat === "all" ? "Shop all" : CATEGORIES[state.cat].label;
     $$(".chip", catChips).forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.cat === state.cat)));
-    bindTilt(grid); bindReveal(grid);
+    bindTilt(grid); bindReveal(grid); fillStockTags(grid);
   }
   catChips.addEventListener("click", (e) => {
     const b = e.target.closest(".chip"); if (!b) return;
@@ -482,13 +498,16 @@ function initProduct() {
     const anyStock = SIZES.some((s) => stockFor(s) > 0);
     sizeOpts.innerHTML = SIZES.map((s) => {
       const n = stockFor(s);
-      return `<button type="button" class="size-opt" data-s="${s}" ${n > 0 ? "" : "disabled"} aria-pressed="${size === s}" ${live && n > 0 && n <= 2 ? `title="Only ${n} left"` : ""}>${s}</button>`;
+      const few = live && n > 0 && n <= LOW;
+      return `<button type="button" class="size-opt${few ? " is-low" : ""}" data-s="${s}" ${n > 0 ? "" : "disabled"} aria-pressed="${size === s}" ${few ? `aria-label="EU ${s}, only ${n} left"` : ""}>${s}${few ? `<small>${n} left</small>` : ""}</button>`;
     }).join("");
     $("#live-dot").hidden = !live;
     $("#size-name").textContent = size ? `EU ${size}` : "";
     const low = live && size ? stockFor(size) : 0;
+    const left = live ? SIZES.reduce((n, s) => n + stockFor(s), 0) : 0;
     $("#size-note").textContent = !anyStock ? "Sold out in this colour. Message us to ask about restocks."
-      : size && live && low <= 2 ? `Only ${low} left in EU ${size}.`
+      : size && live && low <= LOW ? `Only ${low} left in EU ${size}.`
+      : live && left <= LOW ? `Only ${left} left in this colour.`
       : "Crossed-out sizes are sold out in this colour.";
     const addBtn = $("#add-btn");
     addBtn.disabled = !anyStock;

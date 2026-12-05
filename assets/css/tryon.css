@@ -112,3 +112,8 @@
 .walker-shop:hover .walker-shop-arrow { transform: translateX(3px); }
 @media (prefers-reduced-motion: no-preference) { .walker-shop-arrow { animation: walker-nudge 1.2s ease-in-out infinite; } }
 @keyframes walker-nudge { 50% { transform: translateX(4px); } }
+
+.walker-colours { display: flex; flex-wrap: wrap; gap: 8px; }
+.walker-colour { display: inline-flex; align-items: center; gap: 7px; min-height: 36px; padding: 6px 12px 6px 8px; border-radius: 999px; border: 1.5px solid var(--line); background: #fff; font-size: 13px; font-weight: 600; cursor: pointer; }
+.walker-colour .swatch { width: 18px; height: 18px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(0,0,0,.15); }
+.walker-colour[aria-pressed="true"] { border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); }

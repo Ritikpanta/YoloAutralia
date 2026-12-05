@@ -3,15 +3,16 @@
 
    Models: /assets/models/walker/walker-{m,f}.glb, rebuilt by tools/tryon (MakeHuman CC0 body + MPFB rig, garments
    modelled as separate geometry around the standing body, skinned, with the body's morph targets transferred so
-   clothes follow height and weight). Clips: "Idle" (weight-shifted stance + breathing) and "Walk" (heel-to-toe,
-   foot-locked to a floor that moves at the walk speed). walker.json: per body, base height, the joint offsets each
-   morph target needs, foot contact points and walk speed.
+   clothes follow height and weight). The model stands: only the "Idle" clip (relaxed stance + breathing) plays.
+   walker.json: per body, base height, the joint offsets each
+   morph target needs and foot contact points.
 
    Shoes: /assets/models/shoes/manifest.json. "products" maps a catalogue slug (and optionally colourway slugs) to a
    real 3D model of that product. It is empty until scans exist, and the picker says so honestly. "studio" holds the
    plain placeholder shoes the model wears in the meantime; the UI labels them as not-for-sale studio samples.
-   The shoe is skinned to the foot and toe bones so it flexes at the ball during toe-off, sized by the EU size chosen
-   (independent of the body), and the body is lifted by the shoe's sole so it stands on the ground. */
+   Each shoe is a rigid model set flat on the floor under its foot (heel lined up with the foot's heel, pointing
+   along the foot), sized by the EU size chosen (independent of the body). The body is lifted by the shoe's sole so
+   it stands in the shoe, and the bare foot/sock inside the shoe is not drawn. */
 
 const V = "0.170.0";
 const THREE_URL = `https://cdn.jsdelivr.net/npm/three@${V}/build/three.module.js`;
@@ -73,10 +74,9 @@ export function mountWalker(root, { products = [] } = {}) {
   const shoeTag = el("p", { class: "walker-shoetag", hidden: true });
   canvasBox.append(status, shoeTag, camBtns);
 
-  const st = { body: "m", outfit: "casual", walk: false, heightCm: null, kg: null, eu: null, shoeKey: "studio", product: null };
+  const st = { body: "m", outfit: "casual", heightCm: null, kg: null, eu: null, shoeKey: "studio", product: null, colour: null };
   const bodySeg = seg("Model", [["f", "Women"], ["m", "Men"]], st.body, (v) => { st.body = v; st.heightCm = null; st.kg = null; st.eu = null; showBody(); });
   const outfitSeg = seg("Outfit", [["casual", "Casual"], ["formal", "Formal"]], st.outfit, (v) => { st.outfit = v; applyOutfit(); refreshShoe(); });
-  const motionSeg = seg("Motion", [["stand", "Stand"], ["walk", "Walk"]], "stand", (v) => { st.walk = v === "walk"; applyMotion(); });
   const hRange = range("Height", 150, 200, 1, 178, (v) => `${v} cm`, (v) => { st.heightCm = v; applyShape(); });
   const wRange = range("Weight", 40, 120, 1, 72, (v) => `${v} kg`, (v) => { st.kg = v; applyShape(); });
   const sizeSel = el("select", { class: "walker-size", "aria-label": "Shoe size (EU)" });
@@ -85,7 +85,7 @@ export function mountWalker(root, { products = [] } = {}) {
   const shoeList = el("div", { class: "walker-shoes", role: "list" });
   const shoeNote = el("div", { class: "walker-shoenote" });
   const ui = el("div", { class: "walker-ui" }, [
-    bodySeg, outfitSeg, motionSeg, hRange, wRange,
+    bodySeg, outfitSeg, hRange, wRange,
     el("div", { class: "walker-row" }, [el("label", { class: "walker-label", text: "Shoe size" }), sizeSel,
       el("p", { class: "fineprint", text: "Set separately from height and weight, the way you'd choose it in store." })]),
     el("div", { class: "walker-row walker-row-col" }, [el("span", { class: "walker-label", text: "Shoes" }), shoeList, shoeNote])
@@ -97,7 +97,7 @@ export function mountWalker(root, { products = [] } = {}) {
   let meta = {}, manifest = { products: {}, studio: {} };
   const bodies = {};
   let cur = null, camAnim = null, spin = null, started = false, visible = false;
-  let shoe = null;            // { key, objs: [SkinnedMesh], sole, lenScale }
+  let shoe = null;            // { id, spec, objs: [Group L, Group R], sole }
   const mobile = isMobile();
 
   async function start() {
@@ -131,7 +131,7 @@ export function mountWalker(root, { products = [] } = {}) {
       const fill = new THREE.DirectionalLight("#eef2ff", 0.55); fill.position.set(-3, 2.0, 2.0); scene.add(fill);
       const rim = new THREE.DirectionalLight("#ffffff", 1.6); rim.position.set(-1.5, 3.2, -3.5); scene.add(rim);
       scene.add(new THREE.HemisphereLight("#ffffff", "#d6d3cf", 0.35));
-      // floor: very subtle concrete, fades out at the edges, moves when walking
+      // floor: very subtle concrete, fades out at the edges
       floorTex = concreteTexture(); floorTex.repeat.set(10, 10);
       floor = new THREE.Mesh(new THREE.PlaneGeometry(20, 20), new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.92, alphaMap: fadeTexture(), transparent: true, depthWrite: false }));
       floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; floor.renderOrder = -2; scene.add(floor);
@@ -224,8 +224,7 @@ export function mountWalker(root, { products = [] } = {}) {
     t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
   }
 
-  // Contact shadows: a tight, dark core under each sole that softens and fades as the foot lifts, plus a broad pool
-  // of occlusion under the figure. They follow the feet every frame, so they stay right while walking.
+  // Contact shadows: a tight, dark core under each shoe (or bare foot), plus a broad pool of occlusion under the figure.
   function contactShadows() {
     const blob = (inner, outer, a) => canvasTex(128, 128, (g) => {
       const grd = g.createRadialGradient(64, 64, inner, 64, 64, outer);
@@ -245,6 +244,11 @@ export function mountWalker(root, { products = [] } = {}) {
       update() {
         if (!cur) return;
         ["L", "R"].forEach((sd, i) => {
+          const fr = shoe?.objs[i]?.userData.world;
+          if (fr) {                       // shoe on: sit the shadow under the sole, full strength
+            const m = feet[i]; m.position.set(fr.cx, 0.0015 + i * 0.0002, fr.cz); m.rotation.y = fr.yaw;
+            m.scale.set(1.05, 1, fr.len / 0.3); m.material.opacity = 0.9; return;
+          }
           const f = cur.bones[bn(`foot.${sd}`)], toe = cur.bones[bn(`toe1-1.${sd}`)]; if (!f || !toe) return;
           f.getWorldPosition(v); toe.getWorldPosition(v2);
           const lift = Math.max(0, Math.min(v.y, v2.y) - 0.09 * cur.root.scale.y - cur.root.position.y * 0.3);
@@ -362,8 +366,7 @@ export function mountWalker(root, { products = [] } = {}) {
     const clean = (c) => { c.tracks = c.tracks.filter((t) => t.name.endsWith(".quaternion") || t.name === "root.position"); return c; };
     const clip = (re) => gltf.animations.find((a) => re.test(a.name));
     rec.idle = rec.mixer.clipAction(clean(clip(/idle/i)));
-    rec.walk = rec.mixer.clipAction(clean(clip(/walk/i)));
-    rec.idle.play(); rec.walk.play(); rec.walk.setEffectiveWeight(0);
+    rec.idle.play();
     // joint names in walker.json are Blender's ("foot.L"); three.js names the bones "footL"
     const mj = {};
     for (const [k, d] of Object.entries(rec.meta.morph_joints || {})) { mj[k] = {}; for (const [n, v] of Object.entries(d)) mj[k][bn(n)] = v; }
@@ -379,19 +382,13 @@ export function mountWalker(root, { products = [] } = {}) {
     st.heightCm ??= Math.round((rec.meta.height_m || 1.7) * 100); st.kg ??= DEFAULTS[st.body].kg;
     st.eu ??= DEFAULTS[st.body].eu;
     hRange.set(st.heightCm); wRange.set(st.kg); sizeSel.value = st.eu;
-    applyOutfit(); applyMotion(true); applyShape(); await refreshShoe();
+    applyOutfit(); applyShape(); await refreshShoe();
     status.hidden = true;
   }
 
   function applyOutfit() {
     if (!cur) return;
     for (const p of cur.parts) { const o = p.userData.yolo_outfit; p.visible = o === "both" || o === st.outfit; }
-  }
-  function applyMotion(instant) {
-    if (!cur) return;
-    const [to, from] = st.walk ? [cur.walk, cur.idle] : [cur.idle, cur.walk];
-    if (instant) { to.setEffectiveWeight(1); from.setEffectiveWeight(0); return; }
-    to.enabled = true; to.setEffectiveWeight(1); if (st.walk) to.time = 0; from.crossFadeTo(to, 0.6, false);
   }
 
   // ---------------------------------------------------------------- body shape
@@ -434,8 +431,6 @@ export function mountWalker(root, { products = [] } = {}) {
     }
     rebind();
     cur.root.scale.setScalar(scale);
-    const legBase = cur.meta.leg_m || 0.85;
-    cur.legScale = (legBase + (delta[bn("upperleg01.L")].y - delta[bn("foot.L")].y)) / legBase * scale;
     placeShoes();
   }
   // re-bind the skin to the reshaped skeleton (in the rest pose, with the outer group at identity)
@@ -450,8 +445,14 @@ export function mountWalker(root, { products = [] } = {}) {
       const B0 = cur.B0.get(m);
       m.skeleton.bones.forEach((b, i) => m.skeleton.boneInverses[i].copy(corr.get(b)).multiply(B0[i]));
     }
-    // the shoes are not quantised: plain inverse rest matrices
-    cur.shoeInv = cur.skel.bones.map((b) => b.matrixWorld.clone().invert());
+    // heel and toe tip of each foot in its foot bone's own space (after the body morph), so the shoes can follow them
+    cur.footPts = {};
+    for (const sd of ["L", "R"]) {
+      const fb = cur.bones[bn(`foot.${sd}`)], inv = fb.matrixWorld.clone().invert(), F = cur.meta.foot[sd];
+      const d = new THREE.Vector3();
+      for (const [k, v] of Object.entries(cur.morph || {})) { const j = cur.meta.morph_joints?.[k]?.[fb.name]; if (v && j) d.addScaledVector(new THREE.Vector3(...j), v); }
+      cur.footPts[sd] = { bone: fb, heel: new THREE.Vector3(...F.heel).add(d).applyMatrix4(inv), tip: new THREE.Vector3(...F.tip).add(d).applyMatrix4(inv) };
+    }
     cur.root.scale.setScalar(s); cur.root.position.y = y;
     cur.mixer.update(0);
   }
@@ -463,47 +464,60 @@ export function mountWalker(root, { products = [] } = {}) {
       [el("span", { text: "Studio sample" })]);
     studioBtn.addEventListener("click", () => selectShoe({ key: "studio" }, studioBtn));
     shoeList.append(studioBtn);
-    let have = 0;
     for (const p of products) {
       const has = manifest.products[p.slug];
-      if (has) have++;
       const img = p.cutout || p.images?.[0] || "";
-      const b = el("button", { type: "button", class: "walker-shoe" + (has ? "" : " is-pending"), "aria-pressed": "false",
-        title: has ? p.name : `${p.name}: 3D model not available yet` },
-        [el("img", { src: img, alt: "", loading: "lazy", class: "photo" }), has ? null : el("span", { class: "walker-shoe-badge", text: "Photo only" })]);
+      const b = el("button", { type: "button", class: "walker-shoe", "aria-pressed": "false", title: p.name, "data-slug": p.slug },
+        [el("img", { src: img, alt: p.name, loading: "lazy", class: "photo" }), has ? null : el("span", { class: "walker-shoe-badge", text: "Stand-in" })]);
       b.addEventListener("click", () => selectShoe({ key: "product", p }, b));
       shoeList.append(b);
     }
-    noteStudio(have);
+    noteShoe();
   }
-  function noteStudio(have) {
-    shoeNote.replaceChildren(
-      el("p", { class: "fineprint", text: have ? "" : "None of our shoes has a 3D model yet, so the model wears a plain studio sample that isn't for sale. Each style will appear here once it's been 3D scanned." })
-    );
+  // what the model is wearing, said plainly: a real 3D model, or the nearest stand-in shape in the product's colour
+  function noteShoe() {
+    const p = st.product;
+    if (!p) {
+      shoeNote.replaceChildren(el("p", { class: "fineprint", text: "Pick one of our shoes to put it on the model. The studio sample is a plain shoe that isn't for sale." }));
+      return;
+    }
+    const real = !!manifest.products[p.slug], kids = [];
+    if (p.colourways?.length > 1) {
+      const row = el("div", { class: "walker-colours", role: "group", "aria-label": `${p.name} colour` });
+      for (const c of p.colourways) {
+        const b = el("button", { type: "button", class: "walker-colour", "aria-pressed": String(c.slug === st.colour?.slug), title: c.name },
+          [el("span", { class: "swatch", style: `background:${c.hex}` }), el("span", { text: c.name })]);
+        b.addEventListener("click", () => { st.colour = c; noteShoe(); refreshShoe(); });
+        row.append(b);
+      }
+      kids.push(row);
+    }
+    kids.push(el("p", { class: "walker-pending" }, real
+      ? [el("b", { text: p.name }), st.colour ? ` in ${st.colour.name}.` : "."]
+      : [el("b", { text: p.name }), st.colour ? ` in ${st.colour.name}. ` : ". ",
+         "This style hasn't been 3D scanned yet, so the model wears a similar shape in its colour. Check the photos for the exact design."]));
+    kids.push(el("a", { class: "btn walker-pending-link", href: `/product?m=${encodeURIComponent(p.slug)}${st.colour ? `&c=${encodeURIComponent(st.colour.slug)}` : ""}`, text: `View ${p.name}` }));
+    shoeNote.replaceChildren(...kids);
   }
   async function selectShoe(sel, btn) {
     shoeList.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", String(x === btn)));
-    if (sel.key === "product") {
-      const m = manifest.products[sel.p.slug];
-      if (!m) {
-        // be straight about it: no model, so don't pretend; keep the studio sample on and link to the real product
-        st.product = null; st.shoeKey = "studio";
-        shoeNote.replaceChildren(
-          el("p", { class: "walker-pending" }, [el("b", { text: sel.p.name }), " doesn't have a 3D model yet, so it can't be shown on the model accurately. It's still wearing the plain studio sample."]),
-          el("a", { class: "btn walker-pending-link", href: `/product?m=${encodeURIComponent(sel.p.slug)}`, text: `See ${sel.p.name} photos` }));
-        shoeList.querySelector(".walker-shoe-studio")?.setAttribute("aria-pressed", "true");
-        btn.setAttribute("aria-pressed", "false");
-        return;
-      }
-      st.product = sel.p; st.shoeKey = "product";
-    } else { st.product = null; st.shoeKey = "studio"; noteStudio(0); }
+    if (sel.key === "product") { st.product = sel.p; st.shoeKey = "product"; st.colour = sel.p.colourways?.[0] || null; }
+    else { st.product = null; st.shoeKey = "studio"; st.colour = null; }
+    noteShoe();
     await refreshShoe();
+    if (sel.key === "product" && camera) frameView("shoes");
   }
+  // nearest stand-in shape for a style with no 3D model yet
+  const standInShape = (cat) => (cat === "sneakers" ? "sneaker" : "derby");
   function currentShoeSpec() {
-    if (st.shoeKey === "product" && st.product) {
-      const m = manifest.products[st.product.slug];
-      const cw = st.product.colourways?.[0]?.slug;
-      return { id: st.product.slug, label: st.product.name, file: m.colours?.[cw] || m.file, ...m, studio: false };
+    const p = st.shoeKey === "product" ? st.product : null;
+    if (p) {
+      const c = st.colour, m = manifest.products[p.slug];
+      if (m) return { ...m, id: `${p.slug}-${c?.slug || ""}`, label: p.name + (c ? ` · ${c.name}` : ""), file: (c && m.colours?.[c.slug]) || m.file, studio: false };
+      const base = manifest.studio[standInShape(p.category)];
+      if (!base) return null;
+      return { ...base, id: `${p.slug}-${c?.slug || ""}-standin`, label: `${p.name}${c ? ` · ${c.name}` : ""} · stand-in shape`, studio: false, standin: true,
+        tint: c?.hex || null, patent: /patent/i.test(c?.name || ""), noLaces: p.category === "loafers" };
     }
     const k = st.outfit === "formal" ? "derby" : "sneaker";
     const m = manifest.studio[k]; return m ? { id: "studio-" + k, ...m, studio: true } : null;
@@ -522,7 +536,7 @@ export function mountWalker(root, { products = [] } = {}) {
     buildShoeMeshes();
     placeShoes();
     shoeTag.hidden = false;
-    shoeTag.textContent = spec.studio ? `${spec.label} · studio sample, not a YOLO product` : `${spec.label}`;
+    shoeTag.textContent = spec.studio ? `${spec.label} · studio sample, not a YOLO product` : spec.label;
   }
   function clearShoes() {
     for (const o of shoe?.objs || []) o.parent?.remove(o);
@@ -530,102 +544,76 @@ export function mountWalker(root, { products = [] } = {}) {
     if (cur) cur.root.position.y = 0;
     setFootHide(null);
   }
-  // one shoe per foot, made into SkinnedMeshes on the body's own skeleton: weighted to the foot bone and, past the
-  // ball, to the big-toe bone, so the forefoot stays flat on the floor while the heel lifts (real shoes flex there)
+  // one rigid shoe per foot (the left one is the right model mirrored), added to the scene, not to the body
   function buildShoeMeshes() {
-    const leatherN = grainNormal();
+    const leatherN = grainNormal(); leatherN.repeat.set(60, 60);
     for (const sd of ["L", "R"]) {
-      const holder = new THREE.Group(); holder.userData.side = sd;
+      const holder = new THREE.Group(); holder.userData.side = sd; holder.matrixAutoUpdate = false;
       shoe.src.traverse((o) => {
         if (!o.isMesh) return;
         const g = o.geometry.clone(); o.updateWorldMatrix(true, false); g.applyMatrix4(o.matrixWorld);
+        if (shoe.spec.noLaces && /Lace|Eyelet/.test(o.name)) return;      // loafers: no laces
         const mats = [].concat(o.material).map((m0) => {
           const m = m0.clone();
-          if (shoe.spec.studio && /Upper|Collar/.test(m.name)) { m.normalMap = leatherN; m.normalScale.set(0.25, 0.25); leatherN.repeat.set(60, 60); }
+          if ((shoe.spec.studio || shoe.spec.standin) && /Upper|Collar/.test(m.name)) { m.normalMap = leatherN; m.normalScale.set(0.25, 0.25); }
+          if (shoe.spec.tint) tintShoe(m, shoe.spec);
           return m;
         });
-        const mesh = new THREE.SkinnedMesh(g, mats.length === 1 ? mats[0] : mats);
-        mesh.castShadow = true; mesh.receiveShadow = true; mesh.frustumCulled = false; mesh.userData.srcGeo = g;
+        const mesh = new THREE.Mesh(g, mats.length === 1 ? mats[0] : mats);
+        mesh.castShadow = true; mesh.receiveShadow = true;
         holder.add(mesh);
       });
       shoe.objs.push(holder);
     }
+    for (const h of shoe.objs) scene.add(h);
   }
-  function footFrame(sd) {
-    // rest-pose foot data (glTF coords, unmorphed) + morph deltas of the foot joints
-    const F = cur.meta.foot[sd];
-    const v = (a) => new THREE.Vector3(...a);
-    return { heel: v(F.heel), ball: v(F.ball), tip: v(F.tip), ankle: v(F.ankle) };
+  // stand-in colour: upper, collar and laces take the colourway; patent is glossy, other leather satin
+  function tintShoe(m, spec) {
+    const col = new THREE.Color(spec.tint);
+    if (/Upper|Collar|Lace|Eyelet/.test(m.name)) {
+      m.color.copy(col); if (/Lace|Eyelet/.test(m.name)) m.color.multiplyScalar(0.8);
+      m.roughness = spec.patent ? 0.14 : 0.42;
+      if ("clearcoat" in m) { m.clearcoat = spec.patent ? 1 : 0.25; m.clearcoatRoughness = spec.patent ? 0.05 : 0.4; }
+      if ("sheen" in m) m.sheen = 0;
+    } else if (/Sole|Heel/.test(m.name) && !/sneaker/.test(spec.file)) {   // sneakers keep their white sole
+      m.color.set(col.getHSL({}).l < 0.25 ? "#16120f" : "#2a1d14");
+    }
   }
+  // sizing + how far the shoe lifts the wearer; the per-frame placement is in followFeet()
   function placeShoes() {
     if (!cur || !shoe) return;
     const spec = shoe.spec;
-    const lenScale = outerMm(st.eu) / outerMm(spec.size_eu || 42);
-    const k = cur.scale || 1;                       // cancel the body's uniform scale: shoe size is its own choice
-    const sk = cur.skel, idx = (n) => sk.bones.findIndex((b) => b.name === n);
-    let soleH = 0;
-    for (const holder of shoe.objs) {
-      const sd = holder.userData.side;
-      const F = footFrame(sd);
-      const footIdx = idx(bn(`foot.${sd}`)), toeIdx = idx(bn(`toe1-1.${sd}`));
-      // foot joints after the body morph (rest space)
-      const J = cur.meta.morph_joints, w = cur.morph || {};
-      const dFoot = new THREE.Vector3();
-      for (const [key, val] of Object.entries(w)) if (val && J[key]?.[bn(`foot.${sd}`)]) dFoot.addScaledVector(new THREE.Vector3(...J[key][bn(`foot.${sd}`)]), val);
-      const heel = F.heel.clone().add(dFoot), tip = F.tip.clone().add(dFoot), ball = F.ball.clone().add(dFoot);
-      const dir = tip.clone().sub(heel).setY(0).normalize();
-      const yaw = Math.atan2(dir.x, dir.z);
-      // shoe frame -> rest space: heel of the shoe 8 mm behind the foot's heel, centred under the foot axis
-      const mirror = (spec.side || "right") === (sd === "L" ? "left" : "right") ? 1 : -1;
-      const sc = lenScale / k;
-      const m = new THREE.Matrix4().compose(
-        new THREE.Vector3(heel.x, 0, heel.z).addScaledVector(dir, -0.008 / k),
-        new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw),
-        new THREE.Vector3(sc * mirror, sc, sc));
-      // sole thickness under the heel, measured from the model itself (highest point of the sole near the heel)
-      let soleTop = spec.sole_mm ? spec.sole_mm / 1000 : null;
-      const ballT = clamp((ball.clone().sub(heel).dot(dir)) / (tip.clone().sub(heel).dot(dir)), 0.55, 0.8);
-      for (const mesh of holder.children) {
-        const g = mesh.userData.srcGeo.clone();
-        g.applyMatrix4(m);
-        if (m.determinant() < 0 && g.index) {          // mirrored (left) shoe: restore the triangle winding
-          const ix = g.index.array; for (let i = 0; i < ix.length; i += 3) { const t = ix[i + 1]; ix[i + 1] = ix[i + 2]; ix[i + 2] = t; }
-          g.index.needsUpdate = true;
-        }
-        const pos = g.attributes.position, n = pos.count;
-        const si = new Uint16Array(n * 4), sw = new Float32Array(n * 4);
-        const L = (tip.clone().sub(heel).dot(dir)) * lenScale / k + 0.02;
-        for (let i = 0; i < n; i++) {
-          const p = new THREE.Vector3().fromBufferAttribute(pos, i);
-          const t = p.clone().sub(heel).dot(dir) / L;
-          const wt = smooth(ballT - 0.04, ballT + 0.06, t);
-          si[i * 4] = footIdx; si[i * 4 + 1] = toeIdx; sw[i * 4] = 1 - wt; sw[i * 4 + 1] = wt;
-        }
-        g.setAttribute("skinIndex", new THREE.Uint16BufferAttribute(si, 4));
-        g.setAttribute("skinWeight", new THREE.Float32BufferAttribute(sw, 4));
-        if (soleTop == null && /Sole/.test([].concat(mesh.material)[0].name)) {
-          g.computeBoundingBox(); soleTop = (g.boundingBox.max.y - g.boundingBox.min.y) * 0.62;
-        }
-        mesh.geometry.dispose(); mesh.geometry = g;
-      }
-      soleH = soleTop ?? 0.025;
-      holder.userData.frame = { m, heel, dir, len: (tip.clone().sub(heel).dot(dir)) };
+    shoe.size = outerMm(st.eu) / outerMm(spec.size_eu || 42);
+    if (spec.sole_mm) shoe.sole = spec.sole_mm / 1000;
+    else {
+      const bb = new THREE.Box3(); shoe.src.traverse((o) => { if (o.isMesh && /Sole/.test([].concat(o.material)[0].name)) bb.expandByObject(o); });
+      shoe.sole = bb.isEmpty() ? 0.025 : (bb.max.y - bb.min.y) * 0.62;
     }
-    // bind to the body's skeleton; the whole body is then raised by the heel's sole height (in world units)
-    for (const holder of shoe.objs) {
-      for (const mesh of holder.children) {
-        mesh.geometry.translate(0, -soleH / k, 0);
-        shoe.skel = new THREE.Skeleton(cur.skel.bones, cur.shoeInv.map((x) => x.clone()));
-        mesh.bind(shoe.skel, new THREE.Matrix4());
-        mesh.bindMode = "attached";
-      }
-      if (!holder.parent) cur.scene.add(holder);
-    }
-    cur.root.position.y = soleH;
+    cur.root.position.y = shoe.sole * shoe.size;
     setFootHide(shoe.objs);
+    followFeet();
+  }
+  // each frame: flat on the floor, heel 8 mm behind the foot's heel, pointing along the foot
+  let _h, _t, _q, _up;
+  function followFeet() {
+    if (!cur || !shoe || !cur.footPts) return;
+    if (!_h) { _h = new THREE.Vector3(); _t = new THREE.Vector3(); _q = new THREE.Quaternion(); _up = new THREE.Vector3(0, 1, 0); }
+    cur.root.updateMatrixWorld(true);
+    const sz = shoe.size, len = ((shoe.spec.length_mm || 290) / 1000) * sz;
+    for (const holder of shoe.objs) {
+      const sd = holder.userData.side, P = cur.footPts[sd];
+      _h.copy(P.heel).applyMatrix4(P.bone.matrixWorld); _t.copy(P.tip).applyMatrix4(P.bone.matrixWorld);
+      const dx = _t.x - _h.x, dz = _t.z - _h.z, n = Math.hypot(dx, dz) || 1, yaw = Math.atan2(dx, dz);
+      const x = _h.x - (dx / n) * 0.008, z = _h.z - (dz / n) * 0.008;
+      const mirror = (shoe.spec.side || "right") === (sd === "L" ? "left" : "right") ? 1 : -1;
+      holder.matrix.compose(_t.set(x, 0, z), _q.setFromAxisAngle(_up, yaw), new THREE.Vector3(sz * mirror, sz, sz));
+      holder.matrixWorldNeedsUpdate = true; holder.updateMatrixWorld(true);
+      holder.userData.world = { yaw, len, cx: x + (dx / n) * len * 0.5, cz: z + (dz / n) * len * 0.5 };
+    }
+    updateFootHide();
   }
   // inside a shoe, the sock/skin is never drawn (it could otherwise poke through the leather at the sides)
-  const hideU = { uShoe: { value: [] }, uShoeOn: { value: 0 } };
+  const hideU = { uShoeOn: { value: 0 } };
   function setFootHide(objs) {
     if (!cur) return;
     hideU.uShoeOn.value = objs ? 1 : 0;
@@ -633,6 +621,8 @@ export function mountWalker(root, { products = [] } = {}) {
     for (const m of cur.meshes) {
       const mat = m.material; if (!/Skin|Sock/.test(mat.name) || mat.userData.hideHooked) continue;
       mat.userData.hideHooked = true;
+      // men's model: the sock's loose top would flare out over the collar (the women's sock is the ankle, so keep it)
+      const extra = /Sock/.test(mat.name) && cur === bodies.m ? 0.035 : 0;
       const prev = mat.onBeforeCompile;
       mat.onBeforeCompile = (sh, r) => {
         prev?.call(mat, sh, r);
@@ -642,31 +632,18 @@ export function mountWalker(root, { products = [] } = {}) {
         sh.uniforms.uShoeBox = hideU.uShoeBox ||= { value: new THREE.Vector3(0.05, 0.062, 0.3) };
         sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vWPos;")
           .replace("#include <worldpos_vertex>", "#include <worldpos_vertex>\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;");
-        sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vWPos; uniform mat4 uShoeA; uniform mat4 uShoeB; uniform float uShoeOn; uniform vec3 uShoeBox;\nbool inShoe(mat4 M){ vec3 p = (M * vec4(vWPos,1.0)).xyz; float lim = p.z > uShoeBox.z * 0.43 ? 0.16 : uShoeBox.y; return abs(p.x) < uShoeBox.x && p.y < lim && p.z > -0.05 && p.z < uShoeBox.z; }")
+        sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vWPos; uniform mat4 uShoeA; uniform mat4 uShoeB; uniform float uShoeOn; uniform vec3 uShoeBox;\nbool inShoe(mat4 M){ vec3 p = (M * vec4(vWPos,1.0)).xyz; float lim = p.z > uShoeBox.z * 0.43 ? 0.16 : uShoeBox.y + " + extra.toFixed(3) + "; return abs(p.x) < uShoeBox.x && p.y < lim && p.z > -0.10 && p.z < uShoeBox.z; }")
           .replace("void main() {", "void main() {\n if (uShoeOn > 0.5 && (inShoe(uShoeA) || inShoe(uShoeB))) discard;");
       };
-      mat.customProgramCacheKey = () => (mat.name + "-shoehide");
+      mat.customProgramCacheKey = () => (mat.name + "-shoehide" + extra);
       mat.needsUpdate = true;
     }
   }
-  const _m = () => new THREE.Matrix4();
+  // shoe-space test box (shoe model units): everything below the collar line, inside the shoe or poking through it
   function updateFootHide() {
     if (!shoe || !hideU.uShoeA) return;
-    const spec = shoe.spec, lenScale = outerMm(st.eu) / outerMm(spec.size_eu || 42);
-    const s = cur.root.scale.x;
-    // world matrix of each shoe frame = foot bone world * (foot rest inverse) * shoe frame
-    ["L", "R"].forEach((sd, i) => {
-      const holder = shoe.objs[i], f = holder.userData.frame; if (!f) return;
-      const bi = cur.skel.bones.findIndex((b) => b.name === bn(`foot.${sd}`));
-      const W = cur.skel.bones[bi].matrixWorld.clone().multiply(shoe.skel.boneInverses[bi]);
-      const frame = f.m.clone().premultiply(new THREE.Matrix4().makeTranslation(0, -cur.root.position.y / s, 0));
-      const world = W.multiply(frame);
-      // normalise to metres in the shoe's own frame (undo the size scale so the box is in shoe units)
-      (i ? hideU.uShoeB : hideU.uShoeA).value.copy(world).invert();
-    });
-    // everything below the collar line around the shoe: inside it, or poking out through the leather
-    const L = (shoe.spec.length_mm || 290) / 1000;
-    hideU.uShoeBox.value.set(0.09, (shoe.spec.collar_mm || 60) / 1000, L + 0.03);
+    shoe.objs.forEach((h, i) => (i ? hideU.uShoeB : hideU.uShoeA).value.copy(h.matrixWorld).invert());
+    hideU.uShoeBox.value.set(0.09, (shoe.spec.collar_mm || 60) / 1000, (shoe.spec.length_mm || 290) / 1000 + 0.03);
   }
 
   // ---------------------------------------------------------------- "Shop this hoodie"
@@ -745,7 +722,6 @@ export function mountWalker(root, { products = [] } = {}) {
     if (!cur) return;
     st.heightCm = Math.round((cur.meta.height_m || 1.7) * 100); st.kg = DEFAULTS[st.body].kg; st.eu = DEFAULTS[st.body].eu;
     hRange.set(st.heightCm); wRange.set(st.kg); sizeSel.value = st.eu; applyShape();
-    if (st.walk) { st.walk = false; motionSeg.set("stand"); applyMotion(); }
     frameView("full");
   });
 
@@ -756,10 +732,8 @@ export function mountWalker(root, { products = [] } = {}) {
     if (cur) {
       cur.mixer.update(dt);
       const r = cur.bones.root; if (r && cur.rootDelta) r.position.add(cur.rootDelta);
-      const ww = cur.walk.getEffectiveWeight();
-      if (ww > 0) floorTex.offset.y += (cur.meta.walk?.speed || 1.1) * (cur.legScale || 1) * ww * dt / 2.0;   // floor repeat: 10 tiles / 20 m
       cur.root.updateMatrixWorld(true);
-      updateFootHide();
+      followFeet();
     }
     if (camAnim) {
       const t = clamp((performance.now() - camAnim.t0) / camAnim.dur, 0, 1), e = ease(t), f = camAnim.from, o = camAnim.to;
@@ -784,14 +758,13 @@ export function mountWalker(root, { products = [] } = {}) {
     if (a.kg) { st.kg = a.kg; wRange.set(a.kg); }
     if (a.eu) { st.eu = a.eu; sizeSel.value = a.eu; }
     if (a.h || a.kg || a.eu) applyShape();
-    if (a.motion) { st.walk = a.motion === "walk"; motionSeg.set(a.motion); applyMotion(true); }
-    if (a.time != null) { (st.walk ? cur.walk : cur.idle).time = a.time; }
+    if (a.time != null) cur.idle.time = a.time;
     if (a.view) frameView(a.view, true);
     if (a.cam) { setCam(new THREE.Vector3(...a.cam.target), a.cam.az, a.cam.el, a.cam.r); }
     if (a.noshoe) clearShoes();
     if (a.noshadow) renderer.shadowMap.enabled = false, scene.traverse((o) => { if (o.material) [].concat(o.material).forEach((m) => (m.needsUpdate = true)); });
     if (a.pickProduct) { const b = shoeList.querySelectorAll(".walker-shoe")[a.pickProduct]; b?.click(); }
-    cur.mixer.update(0); controls.update();
+    cur.mixer.update(0); followFeet(); controls.update();
     if (a.dbg) {
       cur.root.updateMatrixWorld(true);
       const bb = new THREE.Box3().setFromObject(cur.root, true);

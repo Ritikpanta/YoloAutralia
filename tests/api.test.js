@@ -98,6 +98,12 @@ test("stock endpoint returns live sizes", async () => {
   assert.deepEqual(r.colours.black, { 39: 0, 40: 0, 41: 1, 42: 0, 43: 1 });
 });
 
+test("stock totals add every colourway and size, and use Bulk for rows without sizes", async () => {
+  const r = await (await stock(new Request("https://yolo.example/api/stock?all=1"))).json();
+  assert.equal(r.live, true);
+  assert.equal(r.totals.odin, 6);
+});
+
 function signed(event, secret = "whsec_test") {
   const body = JSON.stringify(event); const t = Math.floor(Date.now() / 1000);
   const v1 = crypto.createHmac("sha256", secret).update(`${t}.${body}`).digest("hex");
