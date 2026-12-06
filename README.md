@@ -75,7 +75,11 @@ Run it locally: `npm start` (port 3000, or `PORT=8080 npm start`).
 ## Everyday edits
 - **Shipping:** change `shipping.flatRate` and `shipping.freeOver` in `lib/shop-config.js`.
 - **Sale price:** set it in `lib/shop-config.js` → `sales`, e.g. `"atlas-chelseaboots": 79`. The site and checkout both use it.
-- **Homepage best seller:** `assets/js/config.js` → `offer.slug`.
+- **Homepage best seller:** Admin → Promotions → landing-page shoe (`assets/js/config.js` → `offer.slug` is only the fallback).
+  The walking shoe always follows that choice and the product's current name/price. It walks heel-to-toe when the
+  product has a single-shoe side photo (`cutoutSide` in `lib/catalog.js`, files `assets/img/products/<slug>-side.webp`);
+  otherwise it shows the pair photo. Side photos exist for Atlas, Zane, Builder, Axel and all sneakers. To add one,
+  mark the front and back shoe in `tools/hero/side_seeds.json` and run `python3 tools/hero/make_side_cutouts.py <slug> --preview`.
 - **Products:** regenerate `lib/catalog.js` with `scripts/build_data.py` (ask Claude), or edit it carefully. Each colourway's `sheet` must match a Master Inventory row.
 
 ## Stock commands (admin → Inventory)

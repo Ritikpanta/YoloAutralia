@@ -29,16 +29,38 @@ function radialTexture(THREE, stops) {
   return new THREE.CanvasTexture(c);
 }
 
+// Share of the picture's width/height that is empty to the left of the heel, right of the toe and below the sole.
+function measure(img) {
+  const fallback = { l: 0.04, r: 0.04, b: 0.04 };
+  try {
+    const w = 256, h = Math.max(1, Math.round((256 * img.height) / img.width));
+    const c = document.createElement("canvas"); c.width = w; c.height = h;
+    const g = c.getContext("2d", { willReadFrequently: true }); g.drawImage(img, 0, 0, w, h);
+    const d = g.getImageData(0, 0, w, h).data;
+    let minX = w, maxX = -1, maxY = -1;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      if (d[(y * w + x) * 4 + 3] > 140) { if (x < minX) minX = x; if (x > maxX) maxX = x; if (y > maxY) maxY = y; }
+    }
+    if (maxX <= minX) return fallback;
+    return { l: minX / w, r: (w - 1 - maxX) / w, b: (h - 1 - maxY) / h };
+  } catch { return fallback; }
+}
+
 async function start() {
   if (!stage) return;
   if (!webglOK()) return fail("no WebGL");
   let THREE;
   try { THREE = await withTimeout(import(THREE_URL), 7000); } catch (e) { return fail(e.message); }
 
+  // Wait for the live catalogue (admin edits + Admin → Promotions) so the walking shoe is the same one
+  // the hero text names. live-catalog.js gives up by itself after ~1.5 s; this cap is just a safety net.
+  try { await withTimeout(Promise.resolve(window.YOLO_CATALOG_READY), 2500); } catch { /* use the built-in list */ }
   const products = window.YOLO_PRODUCTS || [];
-  const slug = window.YOLO_CONFIG?.offer?.slug || products[0]?.slug;
-  const product = products.find((p) => p.slug === slug) || products[0];
+  const bySlug = (s) => (s ? products.find((p) => p.slug === s) : null);
+  // Same order as app.js initHero: Admin → Promotions shoe, then config.js, then the first product
+  const product = bySlug(window.YOLO_PROMO?.hero?.slug) || bySlug(window.YOLO_CONFIG?.offer?.slug) || products[0];
   if (!product) return fail("no product");
+  window.YOLO_HERO3D_SLUG = product.slug;
   const sideView = Boolean(product.cutoutSide);
   const src = product.cutoutSide || product.cutout || product.images[0];
   let texture;
@@ -64,8 +86,14 @@ async function start() {
 
   // ---------- boot geometry: sole on y = 0; pivots at heel/toe ----------
   const img = texture.image, aspect = img.width / img.height;
-  const H = sideView ? 1.75 : 1.7, W = H * aspect;
-  const pad = sideView ? { l: 0.057, r: 0.027, b: 0.073 } : { l: 0.04, r: 0.04, b: 0.04 };
+  // Measure the shoe in the picture (heel = leftmost, toe = rightmost, sole = lowest solid pixel) so any
+  // side photo walks correctly, whatever empty margin it has.
+  const pad = measure(img);
+  // Every shoe gets the same heel-to-toe length on screen, so a boot is taller rather than a sneaker longer.
+  // Tall boots are shrunk so they stay clear of the header (Atlas, the original hero shoe, is ~1.75 tall).
+  const MAX_H = 1.9;
+  let LEN = 2.3, W = LEN / Math.max(0.3, 1 - pad.l - pad.r), H = W / aspect;
+  if (H * (1 - pad.b) > MAX_H) { const k = MAX_H / (H * (1 - pad.b)); LEN *= k; W *= k; H *= k; }
   const geo = new THREE.PlaneGeometry(W, H);
   geo.translate(0, H / 2 - pad.b * H, 0);
   const HEEL = -W / 2 + pad.l * W, TOE = W / 2 - pad.r * W, MID = (HEEL + TOE) / 2;
@@ -78,7 +106,7 @@ async function start() {
     const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false, color: tint }));
     mesh.renderOrder = order + 10;
     group.add(mesh);
-    const shadow = new THREE.Mesh(new THREE.PlaneGeometry(W * 0.95, 0.32 * H), new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false }));
+    const shadow = new THREE.Mesh(new THREE.PlaneGeometry(W * 0.95, 0.56), new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false }));
     shadow.rotation.x = -Math.PI / 2; shadow.position.set(MID, 0.003, 0); shadow.renderOrder = 2;
     group.add(shadow);
     group.position.z = z;
@@ -108,7 +136,7 @@ async function start() {
     rig.add(m); return m;
   });
   const prints = Array.from({ length: 12 }, () => {
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(W * 0.7, 0.3), new THREE.MeshBasicMaterial({ map: printTex, transparent: true, opacity: 0, depthWrite: false }));
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(LEN * 0.75, 0.3), new THREE.MeshBasicMaterial({ map: printTex, transparent: true, opacity: 0, depthWrite: false }));
     m.rotation.x = -Math.PI / 2; m.position.y = 0.002; m.renderOrder = 1; m.userData.age = 99;
     rig.add(m); return m;
   });
@@ -123,9 +151,9 @@ async function start() {
   const smooth = (t) => t * t * (3 - 2 * t);
   const T = 1.15;                      // seconds per full cycle (one step each foot)
   const STANCE = 0.6;                  // share of the cycle the foot is on the ground
-  const L = 0.72 * H;                  // stride travel
+  const L = 0.55 * LEN;                // stride travel
   const TO = -0.36, HS = 0.24;         // toe-off / heel-strike angles (rad)
-  const LIFT = 0.17 * H;
+  const LIFT = 0.13 * LEN;
   const groundSpeed = L / (STANCE * T);
 
   function pose(phi) {
@@ -194,7 +222,7 @@ async function start() {
     camera.updateProjectionMatrix();
     const halfW = Math.tan((camera.fov * Math.PI) / 360) * CAM_R * camera.aspect;
     // camera looks at the screen centre; the boots sit right of centre on desktop (clear of the copy)
-    rig.position.x = mobile ? -MID : Math.max(halfW * 0.42, W * 0.62) - MID;
+    rig.position.x = mobile ? -MID : Math.max(halfW * 0.42, LEN * 0.68) - MID;
     look.set(0, mobile ? 0.8 : 0.75, 0);
   }
   new ResizeObserver(resize).observe(stage);
