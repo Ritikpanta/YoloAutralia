@@ -234,6 +234,8 @@ section.block { padding: 110px 0; position: relative; }
 .colour-pic .photo { mix-blend-mode: multiply; }
 .stage .turntable img { transition: opacity .18s ease, transform .18s ease; }
 .stage .turntable img.is-swapping { opacity: 0; transform: scale(.97); }
+.stage .grid-bg { transition: opacity .2s ease; }
+.stage.is-photo .grid-bg { opacity: 0; }
 .stage-note { position: absolute; top: 14px; left: 14px; right: 14px; z-index: 3; margin: 0; text-align: center; font-size: 13px; color: var(--ink-2); }
 .card .swatch[data-c] { cursor: pointer; transition: transform .15s ease; }
 .card .swatch[data-c]:hover { transform: scale(1.25); }

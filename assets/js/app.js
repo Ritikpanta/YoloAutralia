@@ -540,6 +540,7 @@ function initProduct() {
     if (mine !== token) return;                       // a newer choice won
     mainEl.src = view(src); mainEl.className = imgClass(src) + " is-swapping";
     table.classList.toggle("blend", !isCut(src));
+    $("#stage").classList.toggle("is-photo", !isCut(src));   // studio photos cover the grid, so fade it out
     mainEl.alt = label || `${p.name}, photo ${pics.indexOf(src) + 1} of ${pics.length}`;
     requestAnimationFrame(() => mainEl.classList.remove("is-swapping"));
   }
