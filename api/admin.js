@@ -6,7 +6,9 @@
 //        promotions {sale:{active,name,items:{slug:price}}, hero:{slug,number,label}, prices:{slug:normalPrice}}
 import { ADMIN_COOKIE, authConfigured, makeSession, adminFrom, cookie, clearCookie, sameOrigin, verifyGoogleIdToken, isAdminEmail,
   adminEmails, tooManyTries, noteTry } from "../lib/auth.js";
-import { sheetsConfigured, readInventory, readOrders, setInventoryCells, readTab, appendRows, ensureTab, insertInventoryRow } from "../lib/sheets.js";
+import { sheetsConfigured, readInventory, readOrders, setInventoryCells, readTab, appendRows, ensureTab, insertInventoryRow, setOrderTracking } from "../lib/sheets.js";
+import { orderNo, publicOrder, STATUSES, CARRIERS } from "../lib/orders.js";
+import { sendEmail, statusEmail } from "../lib/notify.js";
 import { allProducts, cleanProduct, saveProduct } from "../lib/catalog-live.js";
 import { promotionsFor, cleanPromotions, savePromotions } from "../lib/promotions.js";
 import { listCustomers, findCustomer, saveCustomer } from "../lib/customers.js";
@@ -66,7 +68,9 @@ function cleanOrders(rows) {
     });
     return { when: when ? when.toISOString() : null, date: String(o["Date (Sydney)"] || ""), session: String(o["Stripe session"]), name: String(o.Name || ""),
       email: String(o.Email || ""), phone: String(o.Phone || ""), shipTo: String(o["Ship to"] || ""), items, itemsText: String(o.Items || ""),
-      total: Number(o["Total (AUD)"]) || 0, stock: String(o["Stock updated"] || ""), notes: String(o.Notes || "") };
+      total: Number(o["Total (AUD)"]) || 0, stock: String(o["Stock updated"] || ""), notes: String(o.Notes || ""),
+      orderNo: String(o["Order no."] || orderNo(o["Stripe session"])), status: String(o.Status || "Processing"), carrier: String(o.Carrier || ""),
+      tracking: String(o["Tracking no."] || ""), updated: String(o["Status updated"] || "") };
   });
 }
 
@@ -241,7 +245,7 @@ export async function GET(request) {
       const days = [7, 30, 90, 365].includes(+new URL(request.url).searchParams.get("days")) ? +new URL(request.url).searchParams.get("days") : 30;
       return json(await dashboard(days));
     }
-    if (a === "orders") return json({ orders: cleanOrders(await readOrders()).reverse() });
+    if (a === "orders") return json({ orders: cleanOrders(await readOrders()).reverse(), statuses: STATUSES, carriers: CARRIERS });
     if (a === "inventory") {
       const [inv, products] = await Promise.all([readInventory(), allProducts({ fresh: true })]);
       return json({ rows: linkRows(inv.rows, products).map(({ product, label, ...r }) => ({ ...r, product: product && { slug: product.slug, name: product.name, category: product.category, image: product.image, hidden: product.hidden, colour: product.colour, hex: product.hex } })), tab: SHOP.stockSheet.tab,
@@ -298,6 +302,22 @@ export async function POST(request) {
       return json({ ok: true, changed: lines.length });
     }
     if (a === "stock-cmd") return json(await stockCommand(admin, b));
+    if (a === "order-status") {
+      const status = String(b.status || ""), carrier = String(b.carrier || ""), tracking = String(b.tracking || "").trim().slice(0, 60);
+      if (!STATUSES.includes(status)) return json({ error: "Choose a status." }, 400);
+      if (carrier && !CARRIERS.includes(carrier)) return json({ error: "Choose a carrier from the list." }, 400);
+      if (tracking && !/^[\w -]+$/.test(tracking)) return json({ error: "Tracking numbers can only have letters, numbers, spaces and dashes." }, 400);
+      const o = (await readOrders()).find((r) => r["Stripe session"] === b.session);
+      if (!o) return json({ error: "Order not found. Refresh the page and try again." }, 404);
+      const no = String(o["Order no."] || orderNo(o["Stripe session"]));
+      const changed = status !== String(o.Status || "Processing") || carrier !== String(o.Carrier || "") || tracking !== String(o["Tracking no."] || "");
+      if (!changed) return json({ ok: true, emailed: false });
+      const when = sydney();
+      await setOrderTracking(o._row, [no, status, carrier, tracking, when]);
+      const emailed = b.notify !== false && await sendEmail({ to: o.Email, ...statusEmail(publicOrder({ ...o, Status: status, Carrier: carrier, "Tracking no.": tracking, "Status updated": when })) });
+      await audit(admin, "Order updated", `${no}: ${status}${tracking ? `, ${carrier} ${tracking}` : ""}${emailed ? " (customer emailed)" : ""}`);
+      return json({ ok: true, emailed });
+    }
     if (a === "customer-reset") {
       // a customer forgot their password: set a one-off temporary one for the admin to pass on
       const c = await findCustomer(b.email);

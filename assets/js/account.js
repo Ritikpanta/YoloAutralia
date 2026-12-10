@@ -120,7 +120,7 @@ async function showAccount(user) {
   try {
     const { orders } = await api("orders");
     box.innerHTML = orders.length ? `<ul class="acct-orders">${orders.map((o) => `
-      <li><div><strong>${esc(o.date.split(",")[0])}</strong><span>${esc(o.items)}</span></div><b>${aud(o.total)}</b></li>`).join("")}</ul>`
+      <li><div><strong>${esc(o.orderNo)} · ${esc(o.date.split(",")[0])}</strong><span>${esc(o.items)}</span><span>${esc(o.status)} · <a href="${esc(o.track)}">Track</a></span></div><b>${aud(o.total)}</b></li>`).join("")}</ul>`
       : `<p class="fineprint">No orders yet. Orders made with ${esc(user.email)} show up here, including ones you placed as a guest.</p><a class="btn" href="/shop">Shop all</a>`;
   } catch (e) { box.innerHTML = `<p class="fineprint">${esc(e.message)}</p>`; }
 }

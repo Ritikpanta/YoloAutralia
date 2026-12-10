@@ -350,3 +350,6 @@ button, input, select, textarea { font: inherit; color: inherit; }
 
 .cw-photo { display: flex; align-items: center; gap: 8px; min-width: 220px; }
 .cw-photo img { width: 44px; height: 32px; object-fit: contain; background: #fff; border-radius: 6px; flex: none; }
+.trk-edit { display: grid; gap: 6px; min-width: 210px; }
+.trk-edit select, .trk-edit input[data-f="tracking"] { min-height: 34px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 8px; font: inherit; background: #fff; }
+.adm-check.sm { font-size: 12px; display: flex; gap: 6px; align-items: center; }

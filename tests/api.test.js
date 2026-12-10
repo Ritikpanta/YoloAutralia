@@ -179,3 +179,38 @@ test("photo clean-up only fetches from our photo hosts", async () => {
   assert.ok(allowedPhotoUrl("https://cdn2.blanxer.com/uploads/x.webp"));
   for (const u of ["http://cdn2.blanxer.com/x.webp", "https://evil.com/x.png", "https://cdn2.blanxer.com.evil.com/x", "https://user:pw@cdn2.blanxer.com/x", "file:///etc/passwd", ""]) assert.equal(allowedPhotoUrl(u), false, u);
 });
+
+test("paid order: gets an order number, texts the owners, and the customer can track it", async () => {
+  process.env.SESSION_SECRET = "s".repeat(48);
+  Object.assign(process.env, { TWILIO_ACCOUNT_SID: "AC1", TWILIO_AUTH_TOKEN: "t", TWILIO_FROM: "+61400000001", ORDER_ALERT_PHONES: "+61480000000, +61449000000" });
+  const texts = []; const real = globalThis.fetch;
+  globalThis.fetch = async (url, opts) => {
+    const u = decodeURIComponent(String(url));
+    if (u.startsWith("https://api.twilio.com/")) { texts.push(Object.fromEntries(new URLSearchParams(opts.body))); return new Response("{}", { status: 201 }); }
+    if (u.includes("'Web Orders'!A1:Z5000")) return new Response(JSON.stringify({ values: [(await import("../lib/sheets.js")).ORDER_HEADERS, ...orders] }), { status: 200 });
+    return real(url, opts);
+  };
+  try {
+    assert.equal((await webhook(signed(paidEvent("cs_live_abc123xyz789")))).status, 200);
+    const row = orders.find((r) => r[1] === "cs_live_abc123xyz789");
+    assert.equal(row[10], "YOLO-XYZ789"); assert.equal(row[11], "Processing");
+    assert.equal(texts.length, 2);
+    assert.deepEqual(texts.map((t) => t.To).sort(), ["+61449000000", "+61480000000"]);
+    assert.match(texts[0].Body, /New YOLO order YOLO-XYZ789, A\$102\.00: 1× Odin Patent Tan EU41/);
+
+    (await import("../lib/sheets.js")).forgetTabs();          // the tab list is cached; the webhook just added Web Orders
+    const { GET: trackGet, POST: trackPost } = await import("../api/track.js");
+    const post = (body) => trackPost(new Request("https://yolo.example/api/track", { method: "POST", body: JSON.stringify(body) }));
+    assert.equal((await post({ order: "yolo-xyz789", email: "other@example.com" })).status, 404, "wrong email reveals nothing");
+    const ok = await post({ order: "YOLO-XYZ789", email: " Sam@Example.com " });
+    assert.equal(ok.status, 200);
+    const d = await ok.json();
+    assert.equal(d.order.status, "Processing"); assert.equal(d.order.firstName, "Sam");
+    assert.ok(!JSON.stringify(d).includes("George St") && !JSON.stringify(d).includes("sam@example.com"), "no address or email in the tracking reply");
+    assert.equal((await trackGet(new Request(`https://yolo.example/api/track?o=YOLO-XYZ789&k=${d.key}`))).status, 200, "emailed link works");
+    assert.equal((await trackGet(new Request("https://yolo.example/api/track?o=YOLO-XYZ789&k=wrongkeywrongkey"))).status, 404);
+  } finally {
+    globalThis.fetch = real;
+    for (const k of ["TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM", "ORDER_ALERT_PHONES"]) delete process.env[k];
+  }
+});

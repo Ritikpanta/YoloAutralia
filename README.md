@@ -72,6 +72,15 @@ Vercel did: clean page addresses, the headers in `vercel.json`, and the `/api/*`
 
 Run it locally: `npm start` (port 3000, or `PORT=8080 npm start`).
 
+## Order emails, texts and tracking
+After payment the webhook gives each order a number (YOLO-XXXXXX from the Stripe session), writes it to Web Orders
+(columns Order no., Status, Carrier, Tracking no., Status updated), emails the customer and texts the owners.
+Admin → Orders sets the status/carrier/tracking number; saving emails the customer. Customers track at /track
+(order number + email, or the link in their email). Settings on Hostinger (each one is optional; without it that
+message is skipped):
+- `GMAIL_APP_PASSWORD`: a Google "app password" for yoloaustralia25@gmail.com (`GMAIL_USER` to send from another Gmail).
+- `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM` (the Twilio number), `ORDER_ALERT_PHONES` (comma-separated, +61…).
+
 ## Everyday edits
 - **Shipping:** change `shipping.flatRate` and `shipping.freeOver` in `lib/shop-config.js`.
 - **Sale price:** set it in `lib/shop-config.js` → `sales`, e.g. `"atlas-chelseaboots": 79`. The site and checkout both use it.

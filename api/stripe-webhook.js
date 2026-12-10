@@ -6,11 +6,24 @@ import { verifyStripeSignature } from "../lib/stripe.js";
 import { decodeLine } from "../lib/cart-logic.js";
 import { sheetsConfigured, orderAlreadyLogged, logOrder, decrementStock } from "../lib/sheets.js";
 import { allProducts } from "../lib/catalog-live.js";
+import { orderNo, publicOrder } from "../lib/orders.js";
+import { sendEmail, sendTexts, orderReceivedEmail, newOrderText } from "../lib/notify.js";
 
 const ok = (msg = "ok", status = 200) => new Response(msg, { status });
 
 function sydneyTime(unix) {
   return new Date(unix * 1000).toLocaleString("en-AU", { timeZone: "Australia/Sydney", hour12: false });
+}
+
+// Email the customer and text the owners. Runs once per order (after the idempotency check above it).
+async function notifyNewOrder(row, addr) {
+  const keys = ["Date (Sydney)", "Stripe session", "Name", "Email", "Phone", "Ship to", "Items", "Total (AUD)", "Stock updated", "Notes", "Order no.", "Status"];
+  const o = publicOrder(Object.fromEntries(keys.map((k, i) => [k, row[i]])));
+  const place = [addr.city, addr.state].filter(Boolean).join(" ");
+  await Promise.all([
+    sendEmail({ to: row[3], ...orderReceivedEmail({ ...o, shipTo: row[5] }) }),
+    sendTexts(newOrderText(o, place))
+  ]);
 }
 
 export async function POST(request) {
@@ -35,10 +48,13 @@ export async function POST(request) {
     const address = [ship.name, a.line1, a.line2, `${a.city || ""} ${a.state || ""} ${a.postal_code || ""}`.trim(), a.country].filter(Boolean).join(", ");
     const items = lines.map((l) => `${l.qty}× ${l.name}${l.colour ? " " + l.colour : ""} EU${l.size}`).join("; ");
 
-    await logOrder([
+    const row = [
       sydneyTime(s.created), s.id, s.customer_details?.name || ship.name || "", s.customer_details?.email || "",
-      s.customer_details?.phone || "", address, items, (s.amount_total || 0) / 100, "yes", ""
-    ]);
+      s.customer_details?.phone || "", address, items, (s.amount_total || 0) / 100, "yes", "",
+      orderNo(s.id), "Processing", "", "", sydneyTime(Math.floor(Date.now() / 1000))
+    ];
+    await logOrder(row);
+    await notifyNewOrder(row, a);
 
     let notes = [];
     try {

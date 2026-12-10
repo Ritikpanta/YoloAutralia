@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Track your order — YOLO Australia</title>
+  <meta name="description" content="Track your YOLO Australia order with your order number and email.">
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#ffffff">
+  <meta property="og:site_name" content="YOLO Australia">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Track your order — YOLO Australia">
+  <meta property="og:description" content="Track your YOLO Australia order with your order number and email.">
+  <meta property="og:url" content="https://theyolobrand.com.au/track">
+  <meta property="og:image" content="https://theyolobrand.com.au/assets/img/share.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="/assets/img/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:wght@600;700;800;900&family=Poppins:wght@300&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/css/styles.css?v=23">
+  <style>
+    .track { max-width: 640px; padding-bottom: 100px; }
+    .track .form { margin-bottom: 28px; }
+    .trk-card { background: var(--bg-2); border-radius: 24px; padding: 28px; }
+    .trk-card h2 { font-size: 28px; margin: 4px 0 6px; text-transform: uppercase; }
+    .trk-steps { list-style: none; padding: 0; margin: 22px 0; display: grid; gap: 0; }
+    .trk-steps li { position: relative; padding: 0 0 18px 34px; color: var(--ink-3, #8a8a8a); }
+    .trk-steps li::before { content: ""; position: absolute; left: 6px; top: 4px; width: 12px; height: 12px; border-radius: 50%; border: 2px solid currentColor; background: #fff; }
+    .trk-steps li::after { content: ""; position: absolute; left: 12px; top: 20px; bottom: 0; width: 2px; background: #d6d6d6; }
+    .trk-steps li:last-child::after { display: none; }
+    .trk-steps li.done { color: var(--ink); }
+    .trk-steps li.done::before { background: var(--ink); border-color: var(--ink); }
+    .trk-steps li.now { font-weight: 700; }
+    .trk-items { margin: 0; padding-left: 18px; color: var(--ink-2); }
+  </style>
+</head>
+<body data-page="track">
+  <header class="site-header" id="site-header"></header>
+  <main>
+    <section class="page-head">
+      <div class="wrap">
+        <p class="eyebrow">Your order</p>
+        <h1>Track your order</h1>
+      </div>
+    </section>
+    <div class="wrap track">
+      <form class="form" id="track-form">
+        <div class="row">
+          <label>Order number <input name="order" required placeholder="YOLO-ABC123" autocomplete="off" autocapitalize="characters"></label>
+          <label>Email you ordered with <input name="email" type="email" required autocomplete="email"></label>
+        </div>
+        <div><button class="btn btn-primary" type="submit">Track order</button></div>
+        <p class="size-note" id="track-status" aria-live="polite">Your order number is in the email we sent when you ordered.</p>
+      </form>
+      <div id="track-result" aria-live="polite"></div>
+    </div>
+  </main>
+  <footer class="site-footer" id="site-footer"></footer>
+  <script src="/assets/js/config.js?v=10"></script>
+  <script type="module" src="/lib/catalog.js?v=12"></script>
+  <script type="module" src="/lib/shop-config.js?v=13"></script>
+  <script type="module" src="/lib/live-catalog.js?v=13"></script>
+  <script type="module" src="/assets/js/app.js?v=24"></script>
+  <script type="module">
+    const STEPS = ["Processing", "Packed", "Shipped", "Out for delivery", "Delivered"];
+    const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    const form = document.getElementById("track-form"), status = document.getElementById("track-status"), out = document.getElementById("track-result");
+    function show(o) {
+      const at = STEPS.indexOf(o.status);
+      out.innerHTML = `<div class="trk-card">
+        <p class="eyebrow">Order ${esc(o.orderNo)} · ${esc(o.date.split(",")[0])}</p>
+        <h2>${esc(o.status)}</h2>
+        ${o.updated ? `<p class="size-note">Updated ${esc(o.updated)}</p>` : ""}
+        ${o.status === "Cancelled" ? `<p>This order was cancelled. Questions? <a href="/contact">Contact us</a>.</p>` : `<ol class="trk-steps">${STEPS.map((s, i) => `<li class="${i <= at ? "done" : ""}${i === at ? " now" : ""}">${esc(s)}</li>`).join("")}</ol>`}
+        ${o.tracking ? `<p><strong>${esc(o.carrier || "Tracking")}:</strong> ${esc(o.tracking)}${o.trackingUrl ? ` · <a href="${esc(o.trackingUrl)}" target="_blank" rel="noopener">Track with ${esc(o.carrier)}</a>` : ""}</p>` : ""}
+        <ul class="trk-items">${o.items.map((i) => `<li>${esc(i)}</li>`).join("")}</ul>
+      </div>`;
+      status.textContent = "";
+    }
+    async function load(req) {
+      status.textContent = "Looking up your order…"; out.innerHTML = "";
+      try {
+        const res = await fetch("/api/track" + (req.qs || ""), req.body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(req.body) } : {});
+        const d = await res.json();
+        if (!res.ok) { status.textContent = d.error || "Something went wrong."; return; }
+        show(d.order);
+        if (d.key) history.replaceState(null, "", `/track?o=${encodeURIComponent(d.order.orderNo)}&k=${encodeURIComponent(d.key)}`);
+      } catch { status.textContent = "We couldn't reach the server. Check your connection and try again."; }
+    }
+    form.addEventListener("submit", (e) => { e.preventDefault(); load({ body: { order: form.order.value, email: form.email.value } }); });
+    const q = new URLSearchParams(location.search);
+    if (q.get("o")) { form.order.value = q.get("o"); if (q.get("k")) load({ qs: `?o=${encodeURIComponent(q.get("o"))}&k=${encodeURIComponent(q.get("k"))}` }); }
+  </script>
+</body>
+</html>

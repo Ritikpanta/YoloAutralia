@@ -242,19 +242,47 @@ async function overview(main) {
   wireTips(main);
 }
 
-function ordersTable(list) {
+let ORDER_OPTS = { statuses: [], carriers: [] };
+function ordersTable(list, edit = false) {
   if (!list.length) return `<p class="adm-empty">No orders yet. Paid orders appear here (and in the Web Orders tab) as soon as Stripe confirms them.</p>`;
-  return `<div class="adm-table-wrap"><table class="adm-table"><thead><tr><th>Date</th><th>Customer</th><th>Items</th><th class="num">Total</th><th>Stock</th></tr></thead><tbody>
-    ${list.map((o) => `<tr><td>${esc(o.date)}</td><td><b>${esc(o.name)}</b><br><small>${esc(o.email)}${o.phone ? " · " + esc(o.phone) : ""}</small><br><small>${esc(o.shipTo)}</small></td>
-      <td>${esc(o.itemsText)}</td><td class="num">${aud(o.total, 2)}</td><td>${/fail|oversold/i.test(o.stock + o.notes) ? `<span class="tag bad">${esc(o.stock || "check")}</span>` : `<span class="tag">${esc(o.stock || "—")}</span>`}</td></tr>`).join("")}
+  const opts = (arr, v, blank) => (blank ? `<option value="">${blank}</option>` : "") + arr.map((x) => `<option${x === v ? " selected" : ""}>${esc(x)}</option>`).join("");
+  return `<div class="adm-table-wrap"><table class="adm-table"><thead><tr><th>Order</th><th>Customer</th><th>Items</th><th class="num">Total</th><th>Tracking</th></tr></thead><tbody>
+    ${list.map((o) => `<tr data-s="${esc(o.session)}"><td><b>${esc(o.orderNo)}</b><br><small>${esc(o.date)}</small>${/fail|oversold/i.test(o.stock + o.notes) ? `<br><span class="tag bad">${esc(o.stock || "check stock")}</span>` : ""}</td>
+      <td><b>${esc(o.name)}</b><br><small>${esc(o.email)}${o.phone ? " · " + esc(o.phone) : ""}</small><br><small>${esc(o.shipTo)}</small></td>
+      <td>${esc(o.itemsText)}</td><td class="num">${aud(o.total, 2)}</td>
+      ${!edit ? `<td><span class="tag">${esc(o.status)}</span>${o.tracking ? `<br><small>${esc(o.carrier)} ${esc(o.tracking)}</small>` : ""}</td>` : `<td class="trk-edit">
+        <select data-f="status" aria-label="Status">${opts(ORDER_OPTS.statuses, o.status)}</select>
+        <select data-f="carrier" aria-label="Carrier">${opts(ORDER_OPTS.carriers, o.carrier, "Carrier…")}</select>
+        <input data-f="tracking" value="${esc(o.tracking)}" placeholder="Tracking number" aria-label="Tracking number" maxlength="60">
+        <label class="adm-check sm"><input type="checkbox" data-f="notify" checked> Email customer</label>
+        <button class="adm-btn sm" type="button" data-save>Save</button>
+        <small data-o="msg">${o.updated ? "Updated " + esc(o.updated) : ""}</small>
+      </td>`}</tr>`).join("")}
   </tbody></table></div>`;
 }
+function wireOrderEdits(box, list) {
+  box.querySelectorAll("[data-save]").forEach((btn) => btn.addEventListener("click", async () => {
+    const tr = btn.closest("tr"), g = (f) => tr.querySelector(`[data-f="${f}"]`), msg = tr.querySelector('[data-o="msg"]');
+    const body = { session: tr.dataset.s, status: g("status").value, carrier: g("carrier").value, tracking: g("tracking").value, notify: g("notify").checked };
+    if (body.tracking && !body.carrier) { msg.textContent = "Choose the carrier for this tracking number."; return; }
+    btn.disabled = true; msg.textContent = "Saving…";
+    try {
+      const r = await api("order-status", body);
+      const o = list.find((x) => x.session === body.session); Object.assign(o, { status: body.status, carrier: body.carrier, tracking: body.tracking });
+      msg.textContent = r.emailed ? "Saved · customer emailed" : "Saved";
+      toast(`${o.orderNo}: ${body.status}${r.emailed ? " — customer emailed" : ""}`);
+    } catch (e) { msg.textContent = e.message; }
+    btn.disabled = false;
+  }));
+}
 async function orders(main) {
-  const { orders: list } = await api("orders");
-  main.innerHTML = head("Orders", `${list.length} paid web orders`, `<input class="adm-search" type="search" placeholder="Search name, email, shoe…" aria-label="Search orders">`) + `<section class="adm-card" data-o="t">${ordersTable(list)}</section>`;
+  const d = await api("orders"); const list = d.orders; ORDER_OPTS = { statuses: d.statuses || [], carriers: d.carriers || [] };
+  main.innerHTML = head("Orders", `${list.length} paid web orders · set the status and tracking number; the customer sees it on theyolobrand.com.au/track`, `<input class="adm-search" type="search" placeholder="Search order no., name, email, shoe…" aria-label="Search orders">`) + `<section class="adm-card" data-o="t">${ordersTable(list, true)}</section>`;
+  const box = main.querySelector('[data-o="t"]'); wireOrderEdits(box, list);
   main.querySelector(".adm-search").addEventListener("input", (e) => {
     const q = e.target.value.toLowerCase();
-    main.querySelector('[data-o="t"]').innerHTML = ordersTable(list.filter((o) => JSON.stringify(o).toLowerCase().includes(q)));
+    const shown = list.filter((o) => JSON.stringify(o).toLowerCase().includes(q));
+    box.innerHTML = ordersTable(shown, true); wireOrderEdits(box, shown);
   });
 }
 

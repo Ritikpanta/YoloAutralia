@@ -216,7 +216,7 @@ function renderChrome() {
         <div class="footer-grid">
           <div>${logo}<p class="lede">${esc(CFG.tagline || "")}. Shipped across Australia.</p></div>
           <div><h4>Shop</h4>${Object.entries(CATEGORIES).map(([k, v]) => `<a href="/shop?c=${k}">${v.label}</a>`).join("")}</div>
-          <div><h4>Help</h4><a href="/contact">Contact us</a><a href="/contact#faq">Sizing &amp; delivery</a></div>
+          <div><h4>Help</h4><a href="/track">Track your order</a><a href="/contact">Contact us</a><a href="/contact#faq">Sizing &amp; delivery</a></div>
           <div><h4>Follow</h4>
             ${s.instagram ? `<a href="${esc(s.instagram)}" target="_blank" rel="noopener">Instagram</a>` : ""}
             ${s.facebook ? `<a href="${esc(s.facebook)}" target="_blank" rel="noopener">Facebook</a>` : ""}
