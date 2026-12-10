@@ -62,6 +62,14 @@ function saleRange(except) {
   return { from: Math.min(...now), same: Math.min(...now) === Math.max(...now), wasLow: Math.min(...was), wasHigh: Math.max(...was) };
 }
 const wasText = (r) => (r.wasLow === r.wasHigh ? aud(r.wasHigh) : `${aud(r.wasLow)}–${aud(r.wasHigh)}`);
+const pctOff = (p) => Math.floor((1 - priceNow(p) / p.price) * 100);
+// Headline discount worked out from the real prices, so it always matches what checkout charges:
+// "30% off" when every sale shoe is 30% off, otherwise "Up to N% off" (N = the biggest real saving).
+function saleOff() {
+  const pcts = saleList().map(pctOff); if (!pcts.length) return null;
+  const max = Math.max(...pcts);
+  return { max, upTo: Math.min(...pcts) !== max, text: `${Math.min(...pcts) !== max ? "Up to " : ""}${max}% off` };
+}
 
 /* =========================================================
    Cart (stored in this browser; checkout re-prices on the server)
@@ -351,6 +359,7 @@ function initHero() {
     sale.hidden = false;
     sale.innerHTML = `
       <p class="hs-label">${esc(SALE?.name || "Sale")}</p>
+      <p class="hs-pct">${esc(saleOff().text)}</p>
       <p class="hs-line">${esc(saleScope(p.slug))} ${r.same ? "now" : "from"} <b>${aud(r.from)}</b> <s>${wasText(r)}</s></p>
       <a class="hs-link" href="/shop?c=sale">Shop the sale</a>`;
   }
@@ -719,6 +728,54 @@ function initContact() {
   });
 }
 
+/* ---------- End of Year Sale moment (landing page, under the hero) ---------- */
+function initSale() {
+  const el = $("#eoy"), off = saleOff(), r = saleRange();
+  if (!el || !off) return;
+  const name = SALE?.name || "Sale";
+  const shoes = saleList().filter((p) => p.cutout).sort((a, b) => pctOff(b) - pctOff(a)).slice(0, 6);
+  let i = 0;
+  const letters = [...name].map((c) => `<span style="--i:${i++}">${c === " " ? "&nbsp;" : esc(c)}</span>`).join("");
+  el.hidden = false;
+  el.innerHTML = `
+    <span class="eoy-ghost" aria-hidden="true">YOLO</span>
+    <div class="wrap eoy-inner">
+      <span class="logo eoy-logo" aria-hidden="true"><span>Y</span><span>O</span><span>L</span><span>O</span></span>
+      <h2 class="eoy-name" aria-label="${esc(name)}"><span aria-hidden="true">${letters}</span></h2>
+      <p class="eoy-big" aria-label="${esc(off.text)}"><span aria-hidden="true">
+        ${off.upTo ? `<span class="eoy-upto">Up to</span>` : ""}<span class="eoy-num">${off.max}</span><span class="eoy-side"><span class="eoy-pct">%</span><span class="eoy-off">Off</span></span>
+      </span></p>
+      <p class="eoy-line">${esc(saleScope())} from <b>${aud(r.from)}</b> <s>${wasText(r)}</s></p>
+      <div class="eoy-shoes">${shoes.map((p, n) => `
+        <a class="eoy-shoe" style="--i:${n}" href="/product?m=${encodeURIComponent(p.slug)}">
+          <img class="${imgClass(mainImg(p))}" src="${esc(mainImg(p))}" alt="" loading="lazy" draggable="false">
+          <span class="eoy-shoe-name">${esc(p.name)}</span>
+          <span class="eoy-shoe-price"><b>${aud(priceNow(p))}</b> <s>${aud(p.price)}</s> <i>−${pctOff(p)}%</i></span>
+        </a>`).join("")}</div>
+      <a class="btn eoy-cta magnetic" href="/shop?c=sale">Shop the sale</a>
+    </div>`;
+
+  const num = $(".eoy-num", el);
+  const play = () => {
+    el.classList.add("in");
+    if (reduceMotion) return;
+    const t0 = performance.now(), dur = 1600;
+    const tick = (t) => {
+      const k = Math.min(1, (t - t0 - 450) / dur), e = k < 0 ? 0 : 1 - Math.pow(2, -10 * k);
+      num.textContent = Math.round(off.max * e);
+      if (k < 1) requestAnimationFrame(tick);
+    };
+    num.textContent = "0"; requestAnimationFrame(tick);
+  };
+  if (reduceMotion || !("IntersectionObserver" in window)) { play(); return; }
+  const io = new IntersectionObserver(([e]) => { if (e.isIntersecting) { io.disconnect(); play(); } }, { threshold: 0.3 });
+  io.observe(el);
+  // Scroll-linked depth: --p runs 0 → 1 while the section crosses the screen
+  let queued = false;
+  const upd = () => { queued = false; const b = el.getBoundingClientRect(); el.style.setProperty("--p", Math.max(0, Math.min(1, (innerHeight - b.top) / (innerHeight + b.height))).toFixed(3)); };
+  addEventListener("scroll", () => { if (!queued) { queued = true; requestAnimationFrame(upd); } }, { passive: true }); upd();
+}
+
 /* ---------- Order success ---------- */
 function initSuccess() {
   if (document.body.dataset.page !== "success") return;
@@ -728,7 +785,7 @@ function initSuccess() {
 function boot() {
   renderChrome();
   mountCart();
-  initHero(); initHome(); initShop(); initProduct(); initContact(); initSuccess();
+  initHero(); initSale(); initHome(); initShop(); initProduct(); initContact(); initSuccess();
   bindTilt(); bindReveal(); bindMagnetic(); bindProgress();
 }
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot); else boot();
