@@ -555,6 +555,9 @@ body { animation: pagein .6s ease both; }
 .eoy-cta:hover { background: transparent; color: #fff; }
 .eoy.in .eoy-cta { opacity: 1; }
 
+/* While the sale section leads the page: clear the fixed header, and keep the header solid so it reads over black */
+.eoy:first-child { padding-top: calc(76px + clamp(48px, 7vw, 110px)); }
+body:has(main > .eoy:first-child:not([hidden])) .site-header { background: rgba(255, 255, 255, .9); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); box-shadow: 0 1px 0 var(--line); }
 @media (max-width: 900px) {
   .eoy-shoes { grid-template-columns: repeat(6, 42vw); overflow-x: auto; scroll-snap-type: x mandatory; transform: none; padding-bottom: 8px; scrollbar-width: none; }
   .eoy-shoe { scroll-snap-align: center; }

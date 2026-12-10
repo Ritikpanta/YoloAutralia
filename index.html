@@ -21,12 +21,15 @@
   <link rel="preconnect" href="https://cdn2.blanxer.com">
   <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:wght@600;700;800;900&family=Poppins:wght@300&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/assets/css/styles.css?v=24">
+  <link rel="stylesheet" href="/assets/css/styles.css?v=25">
 </head>
 <body data-page="home">
   <header class="site-header" id="site-header"></header>
 
   <main>
+    <!-- End of Year Sale leads the page while the sale is on; move back under the hero afterwards -->
+    <section class="eoy" id="eoy" hidden></section>
+
     <section class="hero" id="hero">
       <div class="run-stage" id="run-stage">
         <div class="run-tilt">
@@ -55,8 +58,6 @@
         <button class="replay" id="replay" type="button">Walk again ↺</button>
       </div>
     </section>
-
-    <section class="eoy" id="eoy" hidden></section>
 
     <section class="block">
       <div class="wrap">
