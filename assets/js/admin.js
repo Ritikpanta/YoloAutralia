@@ -570,6 +570,7 @@ async function editProduct(main, p) {
     <td><input data-f="hex" type="color" value="${esc(c.hex || "#1e1e20")}" aria-label="Swatch colour"></td>
     <td><input data-f="base" value="${esc(c.base || "")}" placeholder="Black" aria-label="Filter colour"></td>
     <td><select data-f="sheet" aria-label="Stock row">${stockOpts(c.sheet)}</select></td>
+    <td class="cw-photo">${c.photo ? `<img src="${esc(c.photo)}" alt="">` : ""}<input data-f="photo" value="${esc(c.photo || "")}" placeholder="https://… (optional)" aria-label="Photo of this colour"></td>
     <td><button type="button" class="adm-x" data-del="${i}" aria-label="Remove colour">×</button></td></tr>`;
   main.innerHTML = head(isNew ? "Add product" : esc(p.name), isNew ? "Fill in the details, link each colour to its stock row, then save." : `/product?m=${esc(p.slug)}`,
     `<button class="adm-btn" type="button" data-a="back">Back to products</button>`) + `
@@ -593,8 +594,8 @@ async function editProduct(main, p) {
       </section>
       <section class="adm-card">
         <h2>Colours &amp; stock</h2>
-        <p class="adm-help">Each colour sells the stock in one Master Inventory row. A row has to exist in the sheet before you can link it.</p>
-        <div class="adm-table-wrap"><table class="adm-table"><thead><tr><th>Colour name</th><th>Swatch</th><th>Filter colour</th><th>Stock row</th><th></th></tr></thead><tbody data-o="cw">${p.colourways.map(cwRow).join("")}</tbody></table></div>
+        <p class="adm-help">Each colour sells the stock in one Master Inventory row. A row has to exist in the sheet before you can link it. Paste a photo link for a colour and the product page switches to it when a customer picks that colour.</p>
+        <div class="adm-table-wrap"><table class="adm-table"><thead><tr><th>Colour name</th><th>Swatch</th><th>Filter colour</th><th>Stock row</th><th>Photo of this colour</th><th></th></tr></thead><tbody data-o="cw">${p.colourways.map(cwRow).join("")}</tbody></table></div>
         <button class="adm-btn" type="button" data-a="addcw">Add colour</button>
       </section>
       <p class="adm-err" role="alert" data-o="err"></p>
@@ -615,7 +616,7 @@ async function editProduct(main, p) {
       const g = (f) => tr.querySelector(`[data-f="${f}"]`).value.trim();
       const [model, colourway] = g("sheet").split("|||");
       const prev = old.find((c) => c.name === g("name")) || {};
-      return { ...prev, name: g("name"), hex: g("hex"), base: g("base") || g("name"), sheet: model ? { model, colourway } : null };
+      return { ...prev, name: g("name"), hex: g("hex"), base: g("base") || g("name"), sheet: model ? { model, colourway } : null, photo: g("photo") || null };
     }).filter((c) => c.name);
     if (colourways.some((c) => !c.sheet)) { err.textContent = "Choose a stock row for every colour."; return; }
     const product = { ...p, name: form.name.value, category: form.category.value, price: form.price.value, sale: form.sale.value || null,

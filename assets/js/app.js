@@ -25,6 +25,10 @@ const mainImg = (p) => p.cutout || p.images[0];
 const isCut = (src) => /^\/assets\/img\/products\//.test(src || "");
 const imgClass = (src) => (isCut(src) ? "cut" : "photo");
 const gallery = (p) => (p.cutout ? [p.cutout, ...p.images.slice(1)] : p.images.slice());
+// Photo of one colour (colourway.photo) or "preferred colour" variant (product.variantPhotos). null = no photo yet.
+const colourPhoto = (p, c) => (c && c.photo) || null;
+const variantPhoto = (p, v) => (v && p.variantPhotos && p.variantPhotos[v]) || null;
+const preload = (src) => new Promise((ok) => { const im = new Image(); im.onload = im.onerror = () => ok(im); im.src = src; });
 
 /* ---------- Pricing & offer ---------- */
 const offer = CFG.offer || {};
@@ -76,7 +80,7 @@ const Cart = {
   lines() {
     return this.items.map((i) => {
       const p = bySlug(i.slug); const c = p.colourways.find((x) => x.slug === i.colour);
-      return { ...i, p, colourName: c ? c.name : i.note || "", amount: priceNow(p) * i.qty };
+      return { ...i, p, colourName: c ? c.name : i.note || "", img: colourPhoto(p, c) || variantPhoto(p, i.note) || mainImg(p), amount: priceNow(p) * i.qty };
     });
   }
 };
@@ -101,7 +105,7 @@ function renderCart() {
   foot.hidden = false;
   list.innerHTML = lines.map((l, i) => `
     <div class="cart-line">
-      <a class="thumb" href="/product?m=${encodeURIComponent(l.slug)}"><img class="${imgClass(mainImg(l.p))}" src="${esc(mainImg(l.p))}" alt=""></a>
+      <a class="thumb" href="/product?m=${encodeURIComponent(l.slug)}"><img class="${imgClass(l.img)}" src="${esc(l.img)}" alt=""></a>
       <div>
         <h3>${esc(l.p.name)}</h3>
         <div class="meta">${[l.colourName, "EU " + l.size].filter(Boolean).map(esc).join(" · ")}</div>
@@ -222,11 +226,13 @@ function renderChrome() {
 }
 
 /* ---------- Product card ---------- */
-function productCard(p) {
-  const img = mainImg(p);
-  const swatches = p.colourways.slice(0, 8).map((c) => `<span class="swatch" style="background:${c.hex}" title="${esc(c.name)}"></span>`).join("");
+function productCard(p, base) {
+  // With a colour filter on, show (and link to) that colour when there's a photo of it
+  const pick = base && base !== "all" ? p.colourways.find((c) => c.base === base && c.photo) : null;
+  const img = pick ? pick.photo : mainImg(p);
+  const swatches = p.colourways.slice(0, 8).map((c) => `<span class="swatch" style="background:${c.hex}" title="${esc(c.name)}" data-c="${esc(c.slug)}"${c.photo ? ` data-photo="${esc(c.photo)}"` : ""}></span>`).join("");
   const tag = onSale(p) || !HERO.label ? "" : HERO.slug === p.slug ? `<span class="badge card-tag"><i></i>${esc(HERO.label)}</span>` : "";
-  return `<a class="card tilt reveal" href="/product?m=${encodeURIComponent(p.slug)}">
+  return `<a class="card tilt reveal" href="/product?m=${encodeURIComponent(p.slug)}${pick ? `&c=${encodeURIComponent(pick.slug)}` : ""}">
       <div class="card-media">${tag}<span class="stock-left" data-stock="${esc(p.slug)}" hidden></span>${img ? `<img class="${imgClass(img)}" src="${esc(img)}" alt="${esc(p.name)}" loading="lazy" decoding="async">` : ""}</div>
       <div class="card-body depth-1">
         <div><h3>${esc(p.name)}</h3><div class="cat">${esc(CATEGORIES[p.category].label)}${p.colourways.length ? ` · ${p.colourways.length} colour${p.colourways.length > 1 ? "s" : ""}` : ""}</div></div>
@@ -234,6 +240,28 @@ function productCard(p) {
       </div>
       <div class="swatches">${swatches}</div>
     </a>`;
+}
+
+// Card swatches: hovering one shows that colour's photo; clicking one opens the product in that colour
+function bindSwatches(root) {
+  if (root.dataset.swatches) return; root.dataset.swatches = "1";
+  root.addEventListener("pointerover", (e) => {
+    const sw = e.target.closest(".swatch[data-photo]"); if (!sw) return;
+    const img = sw.closest(".card")?.querySelector(".card-media img"); if (!img) return;
+    img.dataset.orig ||= img.getAttribute("src");
+    preload(sw.dataset.photo).then(() => { img.src = sw.dataset.photo; img.className = imgClass(sw.dataset.photo); });
+  });
+  root.addEventListener("pointerout", (e) => {
+    const card = e.target.closest(".card"); if (!card || card.contains(e.relatedTarget)) return;
+    const img = card.querySelector(".card-media img");
+    if (img?.dataset.orig) { img.src = img.dataset.orig; img.className = imgClass(img.dataset.orig); }
+  });
+  root.addEventListener("click", (e) => {
+    const sw = e.target.closest(".swatch[data-c]"); if (!sw) return;
+    const a = sw.closest("a.card"); if (!a) return;
+    e.preventDefault();
+    const url = new URL(a.href); url.searchParams.set("c", sw.dataset.c); location.href = url.href;
+  });
 }
 
 // "Only N left" on product cards: one request for every product's live total, shared by all grids on the page
@@ -368,8 +396,8 @@ function initHome() {
   const featured = $("#featured");
   if (featured) {
     const picks = ["atlas-chelseaboots", "odin", "polo-horsebit-loafers", "series-001", "capri", "zane-zipper-boot", "monks", "builder-boots"];
-    featured.innerHTML = picks.map(bySlug).filter(Boolean).map(productCard).join("");
-    fillStockTags(featured);
+    featured.innerHTML = picks.map(bySlug).filter(Boolean).map((p) => productCard(p)).join("");
+    fillStockTags(featured); bindSwatches(featured);
   }
 }
 
@@ -420,11 +448,11 @@ function initShop() {
     if (state.sort === "price-asc") list = list.slice().sort((a, b) => priceNow(a) - priceNow(b));
     if (state.sort === "price-desc") list = list.slice().sort((a, b) => priceNow(b) - priceNow(a));
     if (state.sort === "name") list = list.slice().sort((a, b) => a.name.localeCompare(b.name));
-    grid.innerHTML = list.length ? list.map(productCard).join("") : `<p class="empty">No styles match those filters.</p>`;
+    grid.innerHTML = list.length ? list.map((p) => productCard(p, state.colour)).join("") : `<p class="empty">No styles match those filters.</p>`;
     $("#result-count").textContent = `${list.length} style${list.length === 1 ? "" : "s"}`;
     $("#shop-title").textContent = state.cat === "all" ? "Shop all" : state.cat === "sale" ? (SALE?.name || "Sale") : CATEGORIES[state.cat].label;
     $$(".chip", catChips).forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.cat === state.cat)));
-    bindTilt(grid); bindReveal(grid); fillStockTags(grid);
+    bindTilt(grid); bindReveal(grid); fillStockTags(grid); bindSwatches(grid);
   }
   catChips.addEventListener("click", (e) => {
     const b = e.target.closest(".chip"); if (!b) return;
@@ -449,7 +477,10 @@ function initProduct() {
   document.title = `${p.name} — ${CFG.brand}`;
   $('meta[name="description"]')?.setAttribute("content", `${p.name} by YOLO. ${aud(priceNow(p))}. ${p.description || CATEGORIES[p.category].blurb} Shipped across Australia.`);
 
-  let colour = p.colourways.find((c) => c.slug === params.get("c")) || p.colourways[0] || null;
+  // Opening colour: the one in the link, else the one the main photo shows, else the first with a photo
+  let colour = p.colourways.find((c) => c.slug === params.get("c"))
+    || (p.cutout && p.colourways.find((c) => c.photo === p.cutout))
+    || p.colourways.find((c) => c.photo) || p.colourways[0] || null;
   let fitPanel = null;
   let size = SIZES.includes(Number(params.get("s"))) ? Number(params.get("s")) : null, live = null; // live: from /api/stock
 
@@ -458,6 +489,7 @@ function initProduct() {
       <div class="stage" id="stage">
         <div class="grid-bg"></div><div class="plinth"></div>
         <div class="turntable" id="turntable"><img class="cut" id="main-img" alt="" draggable="false"></div>
+        <p class="stage-note" id="stage-note" hidden></p>
         <div class="stage-hint">Drag to turn</div>
       </div>
       <div class="thumbs" id="thumbs"></div>
@@ -487,34 +519,74 @@ function initProduct() {
       </ul>
     </div>`;
 
-  const pics = gallery(p);
-  const mainEl = $("#main-img"), table = $("#turntable");
-  function showImage(i) {
-    mainEl.src = pics[i]; mainEl.className = imgClass(pics[i]);
-    table.classList.toggle("blend", !isCut(pics[i]));
-    mainEl.alt = `${p.name}, photo ${i + 1} of ${pics.length}`;
-    $$("#thumbs button").forEach((b, k) => b.setAttribute("aria-pressed", String(k === i)));
+  // Photos: the gallery plus any colour photo that isn't in it already
+  const colourPics = [...p.colourways.map((c) => c.photo), ...Object.values(p.variantPhotos || {})].filter(Boolean);
+  const pics = Array.from(new Set([...gallery(p), ...colourPics]));
+  const mainEl = $("#main-img"), table = $("#turntable"), note = $("#stage-note");
+  let shown = null, token = 0;
+  // Show a photo on the stage, cross-fading from the one before
+  async function showSrc(src, label) {
+    if (!src) return;
+    note.hidden = true;
+    $$("#thumbs button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.src === src)));
+    if (src === shown) return;
+    shown = src; const mine = ++token;
+    mainEl.classList.add("is-swapping");
+    await Promise.all([preload(src), new Promise((r) => setTimeout(r, reduceMotion ? 0 : 140))]);
+    if (mine !== token) return;                       // a newer choice won
+    mainEl.src = src; mainEl.className = imgClass(src) + " is-swapping";
+    table.classList.toggle("blend", !isCut(src));
+    mainEl.alt = label || `${p.name}, photo ${pics.indexOf(src) + 1} of ${pics.length}`;
+    requestAnimationFrame(() => mainEl.classList.remove("is-swapping"));
   }
-  $("#thumbs").innerHTML = pics.length > 1 ? pics.map((src, i) => `<button type="button" aria-label="Photo ${i + 1}" aria-pressed="false"><img class="${imgClass(src)}" src="${esc(src)}" alt="" loading="lazy"></button>`).join("") : "";
-  $$("#thumbs button").forEach((b, i) => b.addEventListener("click", () => showImage(i)));
-  showImage(0);
+  // Show the photo for a colour; without one, keep the current photo and say so
+  function showColour(name, src) {
+    if (src) { showSrc(src, `${p.name} in ${name}`); return; }
+    showSrc(pics[0]);
+    // Only say so when other colours do have their own photos (otherwise the main photo is the shoe)
+    if (!p.colourways.some((c) => c.photo)) return;
+    note.textContent = `Photo coming soon for ${name}. Shown in another colour.`;
+    note.hidden = !name;
+  }
+  $("#thumbs").innerHTML = pics.length > 1 ? pics.map((src, i) => `<button type="button" data-src="${esc(src)}" aria-label="Photo ${i + 1}" aria-pressed="false"><img class="${imgClass(src)}" src="${esc(src)}" alt="" loading="lazy"></button>`).join("") : "";
+  $$("#thumbs button").forEach((b) => b.addEventListener("click", () => showSrc(b.dataset.src)));
   bindTurntable($("#stage"), table);
+  colourPics.forEach((src) => { const im = new Image(); im.src = src; });   // warm the cache so switching is instant
 
   const colourOpts = $("#colour-opts");
   if (!p.colourways.length) {
     $("#colour-block").innerHTML = p.variants && p.variants.length
       ? `<div class="opt-label"><label for="pref">Preferred colour</label></div><select class="pref-select" id="pref">${p.variants.map((v) => `<option>${esc(v)}</option>`).join("")}</select><p class="size-note">We'll confirm your colour after you order. If it's unavailable, we'll offer a swap or a full refund.</p>`
       : "";
+    const pref = $("#pref");
+    if (pref) {
+      const v = p.variants.find((x) => x.toLowerCase() === (params.get("c") || "").toLowerCase());
+      if (v) pref.value = v;
+      const showPref = () => (variantPhoto(p, pref.value) ? showColour(pref.value, variantPhoto(p, pref.value)) : showSrc(shown || pics[0]));
+      pref.addEventListener("change", () => { showPref(); const url = new URL(location.href); url.searchParams.set("c", pref.value); history.replaceState(null, "", url); });
+      showPref();
+    } else showSrc(pics[0]);
   } else {
-    colourOpts.innerHTML = p.colourways.map((c) => `<button type="button" class="colour-opt" data-c="${c.slug}" aria-pressed="false"><span class="swatch" style="background:${c.hex}"></span>${esc(c.name)}</button>`).join("");
+    colourOpts.innerHTML = p.colourways.map((c) => `<button type="button" class="colour-opt${c.photo ? " has-photo" : ""}" data-c="${c.slug}" aria-pressed="false">${c.photo ? `<span class="colour-pic"><img class="${imgClass(c.photo)}" src="${esc(c.photo)}" alt="" loading="lazy"></span>` : ""}<span class="swatch" style="background:${c.hex}"></span>${esc(c.name)}</button>`).join("");
     colourOpts.addEventListener("click", (e) => {
       const b = e.target.closest(".colour-opt"); if (!b) return;
       colour = p.colourways.find((c) => c.slug === b.dataset.c);
       if (size && stockFor(size) <= 0) size = null;
       const url = new URL(location.href); url.searchParams.set("c", colour.slug); history.replaceState(null, "", url);
+      showColour(colour.name, colourPhoto(p, colour));
       update();
       fitPanel?.refresh();
     });
+    // Hovering a colour previews it; moving away goes back to the chosen one
+    if (canHover) {
+      colourOpts.addEventListener("pointerover", (e) => {
+        const b = e.target.closest(".colour-opt"); if (!b) return;
+        const c = p.colourways.find((x) => x.slug === b.dataset.c);
+        if (colourPhoto(p, c)) showSrc(colourPhoto(p, c), `${p.name} in ${c.name}`);
+      });
+      colourOpts.addEventListener("pointerleave", () => showColour(colour.name, colourPhoto(p, colour)));
+    }
+    showColour(colour.name, colourPhoto(p, colour));
   }
   const sizeOpts = $("#size-opts");
   sizeOpts.addEventListener("click", (e) => {

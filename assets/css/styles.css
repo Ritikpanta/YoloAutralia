@@ -223,6 +223,20 @@ section.block { padding: 110px 0; position: relative; }
 .colour-opt { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 8px 14px 8px 8px; border-radius: 999px; border: 2px solid var(--line); background: #fff; cursor: pointer; font-size: 14px; font-weight: 600; }
 .colour-opt .swatch { width: 24px; height: 24px; }
 .colour-opt[aria-pressed="true"] { border-color: var(--ink); }
+.colour-opt { transition: border-color .15s ease, transform .15s ease; }
+.colour-opt:hover { border-color: #9a9a9a; }
+.colour-opt[aria-pressed="true"]:hover { border-color: var(--ink); }
+.colour-opt.has-photo { padding: 4px 14px 4px 4px; }
+.colour-opt.has-photo .swatch { display: none; }
+.colour-pic { width: 52px; height: 38px; border-radius: 999px; background: var(--bg-2); display: grid; place-items: center; overflow: hidden; flex: none; }
+.colour-pic img { width: 92%; height: 92%; object-fit: contain; }
+.colour-pic .photo { mix-blend-mode: multiply; }
+.stage .turntable img { transition: opacity .18s ease, transform .18s ease; }
+.stage .turntable img.is-swapping { opacity: 0; transform: scale(.97); }
+.stage-note { position: absolute; top: 14px; left: 14px; right: 14px; z-index: 3; margin: 0; text-align: center; font-size: 13px; color: var(--ink-2); }
+.card .swatch[data-c] { cursor: pointer; transition: transform .15s ease; }
+.card .swatch[data-c]:hover { transform: scale(1.25); }
+@media (prefers-reduced-motion: reduce) { .stage .turntable img, .colour-opt { transition: none; } }
 .size-opts { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; max-width: 380px; }
 .size-opt { min-height: 48px; border-radius: 12px; border: 2px solid var(--line); background: #fff; cursor: pointer; font-weight: 700; }
 .size-opt[aria-pressed="true"] { background: var(--ink); color: #fff; }
