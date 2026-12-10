@@ -10,5 +10,8 @@
     "start": "node server.js",
     "test": "node --test tests/api.test.js tests/auth.test.js tests/insights.test.js tests/stock-command.test.js tests/server.test.js"
   },
-  "main": "server.js"
+  "main": "server.js",
+  "optionalDependencies": {
+    "sharp": "^0.35.6"
+  }
 }

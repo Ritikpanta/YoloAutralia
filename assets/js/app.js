@@ -27,6 +27,9 @@ const imgClass = (src) => (isCut(src) ? "cut" : "photo");
 const gallery = (p) => (p.cutout ? [p.cutout, ...p.images.slice(1)] : p.images.slice());
 // Photo of one colour (colourway.photo) or "preferred colour" variant (product.variantPhotos). null = no photo yet.
 const colourPhoto = (p, c) => (c && c.photo) || null;
+// Studio photos (not our cut-outs) go through /api/photo, which trims the empty space and evens out the
+// background so they sit like the cut-outs. Our own /assets files are used as they are.
+const view = (src, w = 1200) => (!src || /^\/assets\//.test(src) || !/^https:\/\/(cdn2\.blanxer\.com|(www\.)?theyolobrand\.com)\//.test(src) ? src : `/api/photo?w=${w}&u=${encodeURIComponent(src)}`);
 const variantPhoto = (p, v) => (v && p.variantPhotos && p.variantPhotos[v]) || null;
 const preload = (src) => new Promise((ok) => { const im = new Image(); im.onload = im.onerror = () => ok(im); im.src = src; });
 
@@ -105,7 +108,7 @@ function renderCart() {
   foot.hidden = false;
   list.innerHTML = lines.map((l, i) => `
     <div class="cart-line">
-      <a class="thumb" href="/product?m=${encodeURIComponent(l.slug)}"><img class="${imgClass(l.img)}" src="${esc(l.img)}" alt=""></a>
+      <a class="thumb" href="/product?m=${encodeURIComponent(l.slug)}"><img class="${imgClass(l.img)}" src="${esc(view(l.img, 160))}" alt=""></a>
       <div>
         <h3>${esc(l.p.name)}</h3>
         <div class="meta">${[l.colourName, "EU " + l.size].filter(Boolean).map(esc).join(" · ")}</div>
@@ -230,10 +233,10 @@ function productCard(p, base) {
   // With a colour filter on, show (and link to) that colour when there's a photo of it
   const pick = base && base !== "all" ? p.colourways.find((c) => c.base === base && c.photo) : null;
   const img = pick ? pick.photo : mainImg(p);
-  const swatches = p.colourways.slice(0, 8).map((c) => `<span class="swatch" style="background:${c.hex}" title="${esc(c.name)}" data-c="${esc(c.slug)}"${c.photo ? ` data-photo="${esc(c.photo)}"` : ""}></span>`).join("");
+  const swatches = p.colourways.slice(0, 8).map((c) => `<span class="swatch" style="background:${c.hex}" title="${esc(c.name)}" data-c="${esc(c.slug)}"${c.photo ? ` data-photo="${esc(view(c.photo, 600))}" data-cls="${imgClass(c.photo)}"` : ""}></span>`).join("");
   const tag = onSale(p) || !HERO.label ? "" : HERO.slug === p.slug ? `<span class="badge card-tag"><i></i>${esc(HERO.label)}</span>` : "";
   return `<a class="card tilt reveal" href="/product?m=${encodeURIComponent(p.slug)}${pick ? `&c=${encodeURIComponent(pick.slug)}` : ""}">
-      <div class="card-media">${tag}<span class="stock-left" data-stock="${esc(p.slug)}" hidden></span>${img ? `<img class="${imgClass(img)}" src="${esc(img)}" alt="${esc(p.name)}" loading="lazy" decoding="async">` : ""}</div>
+      <div class="card-media">${tag}<span class="stock-left" data-stock="${esc(p.slug)}" hidden></span>${img ? `<img class="${imgClass(img)}" src="${esc(view(img, 600))}" alt="${esc(p.name)}" loading="lazy" decoding="async">` : ""}</div>
       <div class="card-body depth-1">
         <div><h3>${esc(p.name)}</h3><div class="cat">${esc(CATEGORIES[p.category].label)}${p.colourways.length ? ` · ${p.colourways.length} colour${p.colourways.length > 1 ? "s" : ""}` : ""}</div></div>
         <div class="price">${priceHTML(p)}</div>
@@ -249,12 +252,13 @@ function bindSwatches(root) {
     const sw = e.target.closest(".swatch[data-photo]"); if (!sw) return;
     const img = sw.closest(".card")?.querySelector(".card-media img"); if (!img) return;
     img.dataset.orig ||= img.getAttribute("src");
-    preload(sw.dataset.photo).then(() => { img.src = sw.dataset.photo; img.className = imgClass(sw.dataset.photo); });
+    img.dataset.origCls ||= img.className;
+    preload(sw.dataset.photo).then(() => { img.src = sw.dataset.photo; img.className = sw.dataset.cls; });
   });
   root.addEventListener("pointerout", (e) => {
     const card = e.target.closest(".card"); if (!card || card.contains(e.relatedTarget)) return;
     const img = card.querySelector(".card-media img");
-    if (img?.dataset.orig) { img.src = img.dataset.orig; img.className = imgClass(img.dataset.orig); }
+    if (img?.dataset.orig) { img.src = img.dataset.orig; img.className = img.dataset.origCls || img.className; }
   });
   root.addEventListener("click", (e) => {
     const sw = e.target.closest(".swatch[data-c]"); if (!sw) return;
@@ -532,9 +536,9 @@ function initProduct() {
     if (src === shown) return;
     shown = src; const mine = ++token;
     mainEl.classList.add("is-swapping");
-    await Promise.all([preload(src), new Promise((r) => setTimeout(r, reduceMotion ? 0 : 140))]);
+    await Promise.all([preload(view(src)), new Promise((r) => setTimeout(r, reduceMotion ? 0 : 140))]);
     if (mine !== token) return;                       // a newer choice won
-    mainEl.src = src; mainEl.className = imgClass(src) + " is-swapping";
+    mainEl.src = view(src); mainEl.className = imgClass(src) + " is-swapping";
     table.classList.toggle("blend", !isCut(src));
     mainEl.alt = label || `${p.name}, photo ${pics.indexOf(src) + 1} of ${pics.length}`;
     requestAnimationFrame(() => mainEl.classList.remove("is-swapping"));
@@ -548,10 +552,18 @@ function initProduct() {
     note.textContent = `Photo coming soon for ${name}. Shown in another colour.`;
     note.hidden = !name;
   }
-  $("#thumbs").innerHTML = pics.length > 1 ? pics.map((src, i) => `<button type="button" data-src="${esc(src)}" aria-label="Photo ${i + 1}" aria-pressed="false"><img class="${imgClass(src)}" src="${esc(src)}" alt="" loading="lazy"></button>`).join("") : "";
-  $$("#thumbs button").forEach((b) => b.addEventListener("click", () => showSrc(b.dataset.src)));
+  $("#thumbs").innerHTML = pics.length > 1 ? pics.map((src, i) => `<button type="button" data-src="${esc(src)}" aria-label="Photo ${i + 1}" aria-pressed="false"><img class="${imgClass(src)}" src="${esc(view(src, 160))}" alt="" loading="lazy"></button>`).join("") : "";
+  // A photo that belongs to a colour also picks that colour (the current one first, if it shares the photo)
+  $$("#thumbs button").forEach((b) => b.addEventListener("click", () => {
+    const src = b.dataset.src;
+    const c = colour && colour.photo === src ? colour : p.colourways.find((x) => x.photo === src);
+    if (c && c !== colour) { colourOpts.querySelector(`.colour-opt[data-c="${c.slug}"]`)?.click(); return; }
+    const pref = $("#pref"), v = pref && p.variants.find((x) => variantPhoto(p, x) === src);
+    if (v && pref.value !== v) { pref.value = v; pref.dispatchEvent(new Event("change")); return; }
+    showSrc(src);
+  }));
   bindTurntable($("#stage"), table);
-  colourPics.forEach((src) => { const im = new Image(); im.src = src; });   // warm the cache so switching is instant
+  colourPics.forEach((src) => { const im = new Image(); im.src = view(src); });   // warm the cache so switching is instant
 
   const colourOpts = $("#colour-opts");
   if (!p.colourways.length) {
@@ -567,7 +579,7 @@ function initProduct() {
       showPref();
     } else showSrc(pics[0]);
   } else {
-    colourOpts.innerHTML = p.colourways.map((c) => `<button type="button" class="colour-opt${c.photo ? " has-photo" : ""}" data-c="${c.slug}" aria-pressed="false">${c.photo ? `<span class="colour-pic"><img class="${imgClass(c.photo)}" src="${esc(c.photo)}" alt="" loading="lazy"></span>` : ""}<span class="swatch" style="background:${c.hex}"></span>${esc(c.name)}</button>`).join("");
+    colourOpts.innerHTML = p.colourways.map((c) => `<button type="button" class="colour-opt${c.photo ? " has-photo" : ""}" data-c="${c.slug}" aria-pressed="false">${c.photo ? `<span class="colour-pic"><img class="${imgClass(c.photo)}" src="${esc(view(c.photo, 160))}" alt="" loading="lazy"></span>` : ""}<span class="swatch" style="background:${c.hex}"></span>${esc(c.name)}</button>`).join("");
     colourOpts.addEventListener("click", (e) => {
       const b = e.target.closest(".colour-opt"); if (!b) return;
       colour = p.colourways.find((c) => c.slug === b.dataset.c);

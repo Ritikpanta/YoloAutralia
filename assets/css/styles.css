@@ -204,13 +204,14 @@ section.block { padding: 110px 0; position: relative; }
 .stage { position: relative; border-radius: 24px; aspect-ratio: 1 / 1; display: grid; place-items: center; overflow: hidden; perspective: 1000px; background: var(--bg-2); cursor: grab; touch-action: pan-y; }
 .stage .turntable.blend { mix-blend-mode: multiply; }
 .stage .turntable { width: 84%; height: 84%; position: relative; z-index: 2; display: grid; place-items: center; }
-.stage .turntable img { width: 100%; height: 100%; -webkit-user-drag: none; }
+.stage .turntable img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; -webkit-user-drag: none; }
 .stage .plinth { position: absolute; bottom: 12%; left: 50%; width: 60%; height: 50px; transform: translateX(-50%); border-radius: 50%; background: radial-gradient(ellipse, rgba(30,32,40,.3), transparent 70%); }
 .stage-hint { position: absolute; bottom: 14px; left: 0; right: 0; text-align: center; font-size: 12px; color: var(--ink-2); z-index: 3; }
 .thumbs { display: flex; gap: 10px; margin-top: 14px; flex-wrap: wrap; }
 .thumbs button { width: 76px; height: 76px; border-radius: 12px; overflow: hidden; border: 2px solid transparent; padding: 4px; cursor: pointer; background: #fff; }
 .thumbs button[aria-pressed="true"] { border-color: var(--ink); }
-.thumbs img { width: 100%; height: 100%; object-fit: contain; }
+.thumbs button { position: relative; }
+.thumbs img { position: absolute; inset: 6px; width: calc(100% - 12px); height: calc(100% - 12px); object-fit: contain; }
 .breadcrumb { font-size: 13px; color: var(--ink-2); margin-bottom: 18px; }
 .breadcrumb a { text-decoration: none; }
 .pdp h1 { font-size: clamp(42px, 5.6vw, 80px); text-transform: uppercase; }
@@ -228,8 +229,8 @@ section.block { padding: 110px 0; position: relative; }
 .colour-opt[aria-pressed="true"]:hover { border-color: var(--ink); }
 .colour-opt.has-photo { padding: 4px 14px 4px 4px; }
 .colour-opt.has-photo .swatch { display: none; }
-.colour-pic { width: 52px; height: 38px; border-radius: 999px; background: var(--bg-2); display: grid; place-items: center; overflow: hidden; flex: none; }
-.colour-pic img { width: 92%; height: 92%; object-fit: contain; }
+.colour-pic { position: relative; width: 56px; height: 40px; border-radius: 999px; background: var(--bg-2); overflow: hidden; flex: none; }
+.colour-pic img { position: absolute; inset: 4px 6px; width: calc(100% - 12px); height: calc(100% - 8px); object-fit: contain; }
 .colour-pic .photo { mix-blend-mode: multiply; }
 .stage .turntable img { transition: opacity .18s ease, transform .18s ease; }
 .stage .turntable img.is-swapping { opacity: 0; transform: scale(.97); }
