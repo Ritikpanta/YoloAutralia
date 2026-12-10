@@ -1,0 +1,5 @@
+User-agent: *
+Disallow: /yolo-admin
+Disallow: /account
+Disallow: /api/
+Sitemap: https://theyolobrand.com.au/sitemap.xml

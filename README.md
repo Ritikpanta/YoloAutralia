@@ -80,6 +80,7 @@ Run it locally: `npm start` (port 3000, or `PORT=8080 npm start`).
   product has a single-shoe side photo (`cutoutSide` in `lib/catalog.js`, files `assets/img/products/<slug>-side.webp`);
   otherwise it shows the pair photo. Side photos exist for Atlas, Zane, Builder, Axel and all sneakers. To add one,
   mark the front and back shoe in `tools/hero/side_seeds.json` and run `python3 tools/hero/make_side_cutouts.py <slug> --preview`.
+- **Sitemap:** `sitemap.xml` lists the product pages. After adding or removing a product, regenerate it (ask Claude) so Google finds it.
 - **Products:** regenerate `lib/catalog.js` with `scripts/build_data.py` (ask Claude), or edit it carefully. Each colourway's `sheet` must match a Master Inventory row.
 
 ## Stock commands (admin → Inventory)

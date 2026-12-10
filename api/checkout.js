@@ -24,7 +24,7 @@ export async function POST(request) {
   // Live stock check against the Google Sheet
   if (sheetsConfigured()) {
     let inv;
-    try { inv = await readInventory(); }
+    try { inv = await readInventory({ staleOk: true }); }
     catch (e) { console.error("stock read failed", e); return json({ error: "We couldn't check stock just now. Please try again in a minute." }, 503); }
     // add up demand per stock row/size
     const demand = new Map();

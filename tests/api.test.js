@@ -70,12 +70,12 @@ test("free shipping at or over A$150", async () => {
   assert.match(stripeCalls[0], /fixed_amount\]\[amount\]=0&/);
 });
 
-test("store-wide sale: checkout charges the category sale price, boots stay full price", async () => {
+test("store-wide sale fallback: checkout charges the per-shoe sale price", async () => {
   SHOP.saleEvent.active = true;
   const res = await checkout(req([{ slug: "odin", colour: "patent-tan", size: 41, qty: 1 }, { slug: "atlas-chelseaboots", size: 41, qty: 1, note: "Matte black" }]));
   assert.equal(res.status, 200);
-  assert.match(stripeCalls[0], /line_items\[0\]\[price_data\]\[unit_amount\]=6000/);   // formals A$90 -> A$60
-  assert.match(stripeCalls[0], /line_items\[1\]\[price_data\]\[unit_amount\]=9500/);   // boots not in the sale
+  assert.match(stripeCalls[0], /line_items\[0\]\[price_data\]\[unit_amount\]=6500/);   // Odin A$90 -> A$65
+  assert.match(stripeCalls[0], /line_items\[1\]\[price_data\]\[unit_amount\]=7000/);   // Atlas A$95 -> A$70
   SHOP.saleEvent.active = SALE_ON;
 });
 
@@ -152,4 +152,30 @@ test("webhook notes oversells instead of going negative", async () => {
 
 test("form encoding for Stripe", () => {
   assert.equal(decodeURIComponent(formEncode({ a: { b: [{ c: 1 }, 2] }, d: "x y" })), "a[b][0][c]=1&a[b][1]=2&d=x y");
+});
+
+test("shop stock reads share one sheet read, and survive Google refusing for a moment", async () => {
+  let reads = 0, refuse = false;
+  const real = globalThis.fetch;
+  globalThis.fetch = async (url, opts) => {
+    if (String(url).includes("A1%3AZ400") || decodeURIComponent(String(url)).includes("A1:Z400")) { reads++; if (refuse) return new Response(JSON.stringify({ error: { message: "Quota exceeded" } }), { status: 429 }); }
+    return real(url, opts);
+  };
+  try {
+    const { readInventory } = await import("../lib/sheets.js");
+    await readInventory();                                   // fresh read fills the cache
+    const before = reads;
+    await Promise.all(Array.from({ length: 20 }, () => stock(new Request("https://yolo.example/api/stock?slug=odin"))));
+    assert.equal(reads, before, "20 product views within 20 s reuse the cached read");
+    refuse = true;
+    const res = await checkout(req([{ slug: "odin", colour: "patent-tan", size: 41, qty: 1 }]));
+    assert.equal(res.status, 200, "checkout still opens on the last good stock read");
+    await assert.rejects(readInventory(), /Quota/, "a write path never gets stale stock");
+  } finally { globalThis.fetch = real; }
+});
+
+test("photo clean-up only fetches from our photo hosts", async () => {
+  const { allowedPhotoUrl } = await import("../lib/photo.js");
+  assert.ok(allowedPhotoUrl("https://cdn2.blanxer.com/uploads/x.webp"));
+  for (const u of ["http://cdn2.blanxer.com/x.webp", "https://evil.com/x.png", "https://cdn2.blanxer.com.evil.com/x", "https://user:pw@cdn2.blanxer.com/x", "file:///etc/passwd", ""]) assert.equal(allowedPhotoUrl(u), false, u);
 });

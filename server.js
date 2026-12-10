@@ -104,6 +104,7 @@ function send(res, status, headers, body) {
 }
 function redirect(res, to) { send(res, 308, { Location: to }, null); }
 
+const gzipped = new Map();   // compressed copies of text files; a few hundred KB for the whole site
 function serveFile(req, res, file, pathname, status = 200) {
   const st = fs.statSync(file);
   const type = TYPES[path.extname(file).toLowerCase()] || "application/octet-stream";
@@ -112,7 +113,9 @@ function serveFile(req, res, file, pathname, status = 200) {
   if (status === 200 && req.headers["if-none-match"] === etag) return send(res, 304, headers, null);
   let body = req.method === "HEAD" ? null : fs.readFileSync(file);
   if (body && COMPRESS.test(type) && body.length > 1024 && /\bgzip\b/.test(req.headers["accept-encoding"] || "")) {
-    body = zlib.gzipSync(body); headers["Content-Encoding"] = "gzip"; headers.Vary = "Accept-Encoding";
+    const key = file + etag;                      // the etag changes when the file does
+    if (!gzipped.has(key)) gzipped.set(key, zlib.gzipSync(body));
+    body = gzipped.get(key); headers["Content-Encoding"] = "gzip"; headers.Vary = "Accept-Encoding";
   }
   send(res, status, headers, body);
 }

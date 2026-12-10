@@ -7,6 +7,7 @@ const WIDTHS = [160, 600, 1200];
 const MAX_BYTES = 15 * 1024 * 1024;
 const cache = new Map();           // key -> Buffer, most recently used last
 const MAX_CACHE = 120;
+const working = new Map();         // key -> Promise<Buffer|null> while a photo is being made
 
 const remember = (key, buf) => {
   cache.delete(key); cache.set(key, buf);
@@ -23,18 +24,24 @@ export async function GET(request) {
   const width = WIDTHS.find((w) => w >= want) || WIDTHS[WIDTHS.length - 1];
   const key = width + " " + u;
   if (cache.has(key)) { const b = cache.get(key); remember(key, b); return image(b); }
+  // Visitors asking for the same new photo at once share one download and clean-up
+  if (!working.has(key)) working.set(key, tidy(u, width).finally(() => working.delete(key)));
+  const out = await working.get(key);
+  if (!out) return original(u);
+  remember(key, out);
+  return image(out);
+}
+
+async function tidy(u, width) {
   try {
     const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 10_000);
     const res = await fetch(u, { signal: ctl.signal, redirect: "error" }); clearTimeout(t);
-    if (!res.ok || !/^image\//.test(res.headers.get("content-type") || "")) return original(u);
+    if (!res.ok || !/^image\//.test(res.headers.get("content-type") || "")) return null;
     const buf = Buffer.from(await res.arrayBuffer());
-    if (buf.length > MAX_BYTES) return original(u);
-    const out = await tidyPhoto(buf, { width });
-    if (!out) return original(u);
-    remember(key, out);
-    return image(out);
+    if (buf.length > MAX_BYTES) return null;
+    return await tidyPhoto(buf, { width });
   } catch (e) {
     console.error("photo clean-up failed", u, e.message);
-    return original(u);
+    return null;
   }
 }

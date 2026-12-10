@@ -21,7 +21,7 @@ export async function GET(request) {
   if (params.has("all")) {
     if (!sheetsConfigured()) return json({ live: false }, 200, "no-store");
     try {
-      const [inv, products] = await Promise.all([readInventory(), liveProducts()]);
+      const [inv, products] = await Promise.all([readInventory({ maxAge: 20_000, staleOk: true }), liveProducts()]);
       const totals = {};
       for (const p of products) {
         const refs = p.colourways.length ? p.colourways.map((c) => c.sheet) : [p.sheetRow];
@@ -38,7 +38,7 @@ export async function GET(request) {
   if (!p) return json({ error: "Unknown product" }, 404, "no-store");
   if (!sheetsConfigured()) return json({ live: false }, 200, "no-store");
   try {
-    const inv = await readInventory();
+    const inv = await readInventory({ maxAge: 20_000, staleOk: true });
     const sizesFor = (ref) => { const row = findRow(inv, ref || {}); return Object.fromEntries(SIZES.map((s) => [s, available(row, s)])); };
     if (p.colourways.length) {
       const colours = Object.fromEntries(p.colourways.map((c) => [c.slug, sizesFor(c.sheet)]));
