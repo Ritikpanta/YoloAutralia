@@ -31,9 +31,9 @@
     .trk-steps li::before { content: ""; position: absolute; left: 6px; top: 4px; width: 12px; height: 12px; border-radius: 50%; border: 2px solid currentColor; background: #fff; }
     .trk-steps li::after { content: ""; position: absolute; left: 12px; top: 20px; bottom: 0; width: 2px; background: #d6d6d6; }
     .trk-steps li:last-child::after { display: none; }
-    .trk-steps li.done { color: var(--ink); }
-    .trk-steps li.done::before { background: var(--ink); border-color: var(--ink); }
-    .trk-steps li.now { font-weight: 700; }
+    .trk-steps li.is-done { color: var(--ink); }
+    .trk-steps li.is-done::before { background: var(--ink); border-color: var(--ink); }
+    .trk-steps li.is-now { font-weight: 700; }
     .trk-items { margin: 0; padding-left: 18px; color: var(--ink-2); }
   </style>
 </head>
@@ -74,7 +74,7 @@
         <p class="eyebrow">Order ${esc(o.orderNo)} · ${esc(o.date.split(",")[0])}</p>
         <h2>${esc(o.status)}</h2>
         ${o.updated ? `<p class="size-note">Updated ${esc(o.updated)}</p>` : ""}
-        ${o.status === "Cancelled" ? `<p>This order was cancelled. Questions? <a href="/contact">Contact us</a>.</p>` : `<ol class="trk-steps">${STEPS.map((s, i) => `<li class="${i <= at ? "done" : ""}${i === at ? " now" : ""}">${esc(s)}</li>`).join("")}</ol>`}
+        ${o.status === "Cancelled" ? `<p>This order was cancelled. Questions? <a href="/contact">Contact us</a>.</p>` : `<ol class="trk-steps">${STEPS.map((s, i) => `<li class="${i <= at ? "is-done" : ""}${i === at ? " is-now" : ""}">${esc(s)}</li>`).join("")}</ol>`}
         ${o.tracking ? `<p><strong>${esc(o.carrier || "Tracking")}:</strong> ${esc(o.tracking)}${o.trackingUrl ? ` · <a href="${esc(o.trackingUrl)}" target="_blank" rel="noopener">Track with ${esc(o.carrier)}</a>` : ""}</p>` : ""}
         <ul class="trk-items">${o.items.map((i) => `<li>${esc(i)}</li>`).join("")}</ul>
       </div>`;
