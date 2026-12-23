@@ -222,6 +222,12 @@ async function checkout() {
   btn.disabled = false; btn.textContent = "Checkout securely";
 }
 
+// Pressing Back on Stripe's page can bring this page back exactly as it was left, with the button still "Opening…"
+window.addEventListener("pageshow", (e) => {
+  const btn = $("#checkout-btn"); if (!e.persisted || !btn) return;
+  btn.disabled = false; btn.textContent = "Checkout securely";
+});
+
 /* ---------- Search (header button on every page) ---------- */
 const SEARCH_ICON = `<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>`;
 const SEARCH_MAX = 6;
