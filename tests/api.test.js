@@ -143,6 +143,16 @@ test("webhook logs the order, decrements stock once, and is idempotent", async (
   assert.equal(sheet[1][6], 0); assert.equal(sheet[3][9], 1); assert.equal(orders.length, 1);
 });
 
+test("a free order (100% promo code) is still logged and taken off stock; unpaid ones aren't", async () => {
+  const e = paidEvent("cs_free"); Object.assign(e.data.object, { payment_status: "no_payment_required", amount_total: 0, total_details: { amount_discount: 18500 } });
+  e.data.object.metadata.promo = "RITIK100";
+  assert.equal((await webhook(signed(e))).status, 200);
+  assert.equal(orders.length, 1); assert.equal(orders[0][7], 0); assert.match(orders[0][9], /RITIK100: A\$185\.00 off/);
+  assert.equal(sheet[1][6], 0);
+  const u = paidEvent("cs_unpaid"); u.data.object.payment_status = "unpaid";
+  await webhook(signed(u)); assert.equal(orders.length, 1);
+});
+
 test("webhook notes oversells instead of going negative", async () => {
   sheet[1][6] = 0;
   await webhook(signed(paidEvent("cs_over")));

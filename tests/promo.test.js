@@ -66,8 +66,14 @@ test("switched-off, used-up, expired, unknown and under-minimum codes are refuse
   assert.equal(r.status, 400); assert.equal((await r.json()).promoInvalid, true); assert.equal(sessions.length, 0);
   assert.equal((await apply(post("/api/promo", { code: "NOPE", items }))).status, 400);
 });
+test("100% off and dollar codes with no minimum are allowed", async () => {
+  assert.equal((await make({ code: "RITIK100", type: "percent", value: 100, maxUses: 1 })).status, 200);
+  assert.equal((await make({ code: "OFF60", type: "amount", value: 60 })).status, 200);
+  assert.equal((await checkout(post("/api/checkout", { items, promo: "ritik100" }))).status, 200);
+  assert.equal(sessions[0].get("discounts[0][promotion_code]"), "promo_0");
+});
 test("bad input is refused; a failed create leaves nothing behind", async () => {
-  for (const b of [{ code: "A" }, { code: "OK<>1", value: 10 }, { code: "ALL", value: 100 }, { code: "ZERO", value: 0 }, { code: "FREE", type: "amount", value: 60 },
+  for (const b of [{ code: "A" }, { code: "OK<>1", value: 10 }, { code: "ALL", value: 101 }, { code: "ZERO", value: 0 }, 
     { code: "OLD", value: 10, expires: "2020-01-01" }, { code: "HALF", value: 10, maxUses: "1.5" }, { code: "NEG", value: 10, minSpend: -5 }]) assert.equal((await make(b)).status, 400, JSON.stringify(b));
   assert.equal(coupons.length, 0);
   failCreate = true; const r = await make({ code: "DUP", value: 10 });

@@ -798,7 +798,7 @@ async function codes(main) {
           <label>Code<input name="code" maxlength="30" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="WELCOME10" style="text-transform:uppercase"></label>
           <label>Discount type<select name="type"><option value="percent">Percentage off</option><option value="amount">Dollars off</option></select></label>
           <label><span data-o="unit">Percent off (%)</span><input name="value" type="number" min="1" step="1" placeholder="10"></label>
-          <label><span>Minimum spend (A$) <small data-o="min">optional</small></span><input name="minSpend" type="number" min="0" step="1" placeholder="No minimum"></label>
+          <label><span>Minimum spend (A$) <small>optional</small></span><input name="minSpend" type="number" min="0" step="1" placeholder="No minimum"></label>
           <label><span>Total uses <small>optional, across all customers</small></span><input name="maxUses" type="number" min="1" step="1" placeholder="No limit"></label>
           <label><span>Last day <small>optional, ends at midnight Sydney time</small></span><input name="expires" type="date"></label>
         </div>
@@ -816,10 +816,11 @@ async function codes(main) {
   form.type.addEventListener("change", () => {
     const pc = form.type.value === "percent";
     main.querySelector('[data-o="unit"]').textContent = pc ? "Percent off (%)" : "Dollars off (A$)";
-    main.querySelector('[data-o="min"]').textContent = pc ? "optional" : "must be more than the discount";
   });
   form.addEventListener("submit", async (e) => {
     e.preventDefault(); err.textContent = "";
+    if (form.type.value === "percent" && Number(form.elements.value.value) === 100 && !form.maxUses.value &&
+      !confirm("This makes shoes free for anyone who has the code, with no limit on uses. Create it anyway?")) { form.maxUses.focus(); return; }
     const btn = form.querySelector('[type="submit"]'); btn.disabled = true;
     const f = Object.fromEntries(["code", "type", "value", "minSpend", "maxUses", "expires"].map((k) => [k, form.elements[k].value]));
     try { const r = await api("promo-create", f); toast(`${r.code} is ready to use.`); go("codes"); }

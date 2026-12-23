@@ -34,7 +34,8 @@ export async function POST(request) {
   const event = JSON.parse(raw);
   if (event.type !== "checkout.session.completed" && event.type !== "checkout.session.async_payment_succeeded") return ok("ignored");
   const s = event.data.object;
-  if (s.payment_status !== "paid") return ok("not paid yet");
+  // "no_payment_required": a promo code made the order free. It still has to be logged, packed and taken off stock.
+  if (!["paid", "no_payment_required"].includes(s.payment_status)) return ok("not paid yet");
   if (s.metadata?.source !== "yolo-au-web") return ok("not ours");
   if (!sheetsConfigured()) { console.warn("Paid order but Google Sheets is not configured:", s.id); return ok("no sheet"); }
 
