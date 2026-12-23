@@ -4,7 +4,7 @@
 // a session that's already in the log is never deducted twice.
 import { verifyStripeSignature } from "../lib/stripe.js";
 import { decodeLine } from "../lib/cart-logic.js";
-import { sheetsConfigured, orderAlreadyLogged, logOrder, decrementStock } from "../lib/sheets.js";
+import { sheetsConfigured, orderAlreadyLogged, logOrder, decrementStock, recordBalancePaid } from "../lib/sheets.js";
 import { allProducts } from "../lib/catalog-live.js";
 import { orderNo, publicOrder } from "../lib/orders.js";
 import { sendEmail, sendTexts, orderReceivedEmail, newOrderText } from "../lib/notify.js";
@@ -40,6 +40,7 @@ export async function POST(request) {
   if (!sheetsConfigured()) { console.warn("Paid order but Google Sheets is not configured:", s.id); return ok("no sheet"); }
 
   try {
+    if (s.metadata.balanceFor) { await recordBalancePaid(s.metadata.balanceFor, (s.amount_total || 0) / 100, s.id); return ok("balance paid"); }   // see api/pay.js
     if (await orderAlreadyLogged(s.id)) return ok("already processed");
     const n = Number(s.metadata.lines || 0);
     const products = await allProducts({ fresh: true });

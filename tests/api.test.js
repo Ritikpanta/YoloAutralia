@@ -242,3 +242,27 @@ test("women's and unisex sizes: only the range each colour is made in, and only 
   assert.equal(d.left["brown-and-tan"], 1);          // one pair, not one per size
   assert.equal(d.left["white-and-tan"], 0);
 });
+
+test("balance on an order: the sheet sets the amount, paying clears it once and isn't logged as a new order", async () => {
+  const { ORDER_HEADERS, forgetTabs } = await import("../lib/sheets.js");
+  const { GET: pay } = await import("../api/pay.js");
+  const row = Object.assign(Array(ORDER_HEADERS.length).fill(""), { 1: "cs_live_x", 7: 132, 9: "note", 10: "YOLO-6BSOIE", 11: "Processing", 15: 15 });
+  tabs.push("Web Orders"); forgetTabs();
+  const real = globalThis.fetch;
+  globalThis.fetch = async (url, opts) => {
+    const u = decodeURIComponent(String(url));
+    if (u.includes("'Web Orders'!A1:Z5000")) return new Response(JSON.stringify({ values: [ORDER_HEADERS, row] }));
+    if (u.includes("/values:batchUpdate")) { for (const d of JSON.parse(opts.body).data) row[colIdx(d.range.match(/!([A-Z])2$/)[1])] = d.values[0][0]; return new Response("{}"); }
+    return real(url, opts);
+  };
+  try {
+    const open = () => pay(new Request("https://yolo.example/api/pay?o=yolo-6bsoie&amount=1"));
+    const res = await open();
+    assert.equal(res.status, 303); assert.equal(res.headers.get("location"), "https://checkout.stripe.com/c/cs_1");
+    assert.match(stripeCalls[0], /\[unit_amount\]=1500&/); assert.doesNotMatch(stripeCalls[0], /shipping/);
+    const paid = () => webhook(signed({ type: "checkout.session.completed", data: { object: { id: "cs_bal", payment_status: "paid", amount_total: 1500, metadata: { source: "yolo-au-web", balanceFor: "YOLO-6BSOIE" } } } }));
+    assert.equal((await paid()).status, 200); await paid();
+    assert.equal(row[7], 147); assert.equal(row[15], 0); assert.equal(orders.length, 0);
+    assert.match((await open()).headers.get("location"), /\/track$/, "nothing left to pay");
+  } finally { globalThis.fetch = real; forgetTabs(); }
+});
