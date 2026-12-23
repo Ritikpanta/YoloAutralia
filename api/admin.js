@@ -1,7 +1,7 @@
 // /api/admin?a=...  The store admin. Google sign-in only, for emails in ADMIN_EMAILS.
 // Every action except config/login checks the admin cookie AND that the email is still on the list.
 //   GET  config | me | dashboard?days=30 | orders | inventory | products | customers | log
-//   GET  promotions
+//   GET  promotions | promo-codes
 //   POST login {credential} | logout | inventory {changes:[{rowNumber,size,value}]} | product {product, hidden}
 //        promotions {sale:{active,name,items:{slug:price}}, hero:{slug,number,label}, prices:{slug:normalPrice}}
 import { ADMIN_COOKIE, authConfigured, makeSession, adminFrom, cookie, clearCookie, sameOrigin, verifyGoogleIdToken, isAdminEmail,
@@ -17,6 +17,7 @@ import crypto from "node:crypto";
 import { SHOP } from "../lib/shop-config.js";
 import { buildInsights, storeHealth } from "../lib/insights.js";
 import { stripe } from "../lib/stripe.js";
+import { listPromoCodes, cleanPromoInput, createPromoCode, setPromoActive, promoText } from "../lib/promo-codes.js";
 
 // Ask Stripe whether the checkout settings actually work (not just whether they exist). Cached for a minute.
 let stripeCache = { at: 0, issues: [] };
@@ -234,6 +235,12 @@ async function stockCommand(admin, b) {
   return { ok: true, changes, rate, rows: [...touched.values()].map(summary) };
 }
 
+// Promo codes live in Stripe, so its own message ("code already exists", missing key permission) is the useful one
+async function promoStep(fn) {
+  try { return { value: await fn() }; }
+  catch (e) { console.error("promo codes", e); return { error: "Stripe: " + String(e.message || e).replace(/^Stripe [^:]+: /, "") }; }
+}
+
 export async function GET(request) {
   const a = new URL(request.url).searchParams.get("a");
   if (a === "config") return json({ google: process.env.GOOGLE_CLIENT_ID || null, ready: authConfigured() && sheetsConfigured() && adminEmails().length > 0 });
@@ -256,6 +263,10 @@ export async function GET(request) {
       const all = await allProducts({ fresh: true });
       const { saved, ...promo } = await promotionsFor(all, { fresh: true });
       return json({ promo, saved, products: all.map((p) => ({ slug: p.slug, name: p.name, category: p.category, price: p.price, sale: p.sale ?? null, hidden: Boolean(p.hidden), image: p.cutout || p.images?.[0] || "" })) });
+    }
+    if (a === "promo-codes") {
+      const r = await promoStep(listPromoCodes);
+      return r.error ? json({ error: r.error }, 502) : json({ codes: r.value, live: /_live_/.test(process.env.STRIPE_SECRET_KEY || "") });
     }
     if (a === "customers") return json({ customers: (await listCustomers()).map(({ hash, google, row, ...c }) => ({ ...c, signIn: [hash && "password", google && "Google"].filter(Boolean).join(" + ") })) });
     if (a === "log") return json({ log: (await readTab(LOG_TAB, LOG_H)).slice(-200).reverse().map((r) => ({ time: r["Time (Sydney)"], admin: r.Admin, action: r.Action, details: r.Details })) });
@@ -326,6 +337,20 @@ export async function POST(request) {
       c.hash = hashPassword(temp); await saveCustomer(c);
       await audit(admin, "Reset a customer password", c.email);
       return json({ ok: true, temp });
+    }
+    if (a === "promo-create") {
+      const { promo, error } = cleanPromoInput(b);
+      if (error) return json({ error }, 400);
+      const r = await promoStep(() => createPromoCode(promo));
+      if (r.error) return json({ error: r.error }, 400);
+      await audit(admin, "Promo code created", `${promo.code}: ${promoText(promo)}${promo.minSpend ? `, min spend A$${promo.minSpend}` : ""}${promo.maxUses ? `, ${promo.maxUses} uses` : ""}${b.expires ? `, ends ${b.expires}` : ""}`);
+      return json({ ok: true, code: promo.code });
+    }
+    if (a === "promo-active") {
+      const r = await promoStep(() => setPromoActive(b.id, b.active));
+      if (r.error) return json({ error: r.error }, 400);
+      await audit(admin, b.active ? "Promo code switched on" : "Promo code switched off", r.value.code);
+      return json({ ok: true });
     }
     if (a === "promotions") {
       const all = await allProducts({ fresh: true });

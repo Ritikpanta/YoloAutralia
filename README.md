@@ -89,6 +89,8 @@ message is skipped):
   product has a single-shoe side photo (`cutoutSide` in `lib/catalog.js`, files `assets/img/products/<slug>-side.webp`);
   otherwise it shows the pair photo. Side photos exist for Atlas, Zane, Builder, Axel and all sneakers. To add one,
   mark the front and back shoe in `tools/hero/side_seeds.json` and run `python3 tools/hero/make_side_cutouts.py <slug> --preview`.
+- **Promo codes:** Admin → Promo codes. They're kept in Stripe as promotion codes (`lib/promo-codes.js`), so Stripe enforces the end date, uses and minimum spend. Customers type them in the cart (`api/promo.js`) or on Stripe's payment page. `STRIPE_SECRET_KEY` needs write access to Coupons and Promotion Codes if it's a restricted key.
+- **Search:** `lib/search.js` matches the shoe's name, category and colours. Used by the header search and the shop page (`/shop?q=brown+loafers`).
 - **Sitemap:** `sitemap.xml` lists the product pages. After adding or removing a product, regenerate it (ask Claude) so Google finds it.
 - **Products:** regenerate `lib/catalog.js` with `scripts/build_data.py` (ask Claude), or edit it carefully. Each colourway's `sheet` must match a Master Inventory row.
 

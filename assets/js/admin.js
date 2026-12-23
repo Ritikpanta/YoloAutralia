@@ -41,7 +41,7 @@ function signInScreen(msg = "") {
 }
 
 // ---------------- layout ----------------
-const NAV = [["overview", "Overview"], ["orders", "Orders"], ["inventory", "Inventory"], ["products", "Products"], ["promotions", "Promotions"], ["customers", "Customers"], ["log", "Activity"], ["3d", "3D model"]];
+const NAV = [["overview", "Overview"], ["orders", "Orders"], ["inventory", "Inventory"], ["products", "Products"], ["promotions", "Promotions"], ["codes", "Promo codes"], ["customers", "Customers"], ["log", "Activity"], ["3d", "3D model"]];
 function shell() {
   root.className = "adm";
   root.innerHTML = `
@@ -62,7 +62,7 @@ function go(v) {
   root.querySelectorAll("[data-v]").forEach((b) => b.setAttribute("aria-current", String(b.dataset.v === v)));
   const main = document.getElementById("adm-main");
   main.innerHTML = `<p class="adm-loading">Loading…</p>`;
-  ({ overview, orders, inventory, products, promotions, customers, log, "3d": threeD })[v](main).catch((e) => { if (e.message !== "signed out") main.innerHTML = `<p class="adm-err">${esc(e.message)}</p>`; });
+  ({ overview, orders, inventory, products, promotions, codes, customers, log, "3d": threeD })[v](main).catch((e) => { if (e.message !== "signed out") main.innerHTML = `<p class="adm-err">${esc(e.message)}</p>`; });
 }
 function toast(t) { const el = root.querySelector(".adm-toast"); el.textContent = t; el.classList.add("on"); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove("on"), 3500); }
 const head = (title, sub = "", right = "") => `<header class="adm-head"><div><h1>${title}</h1>${sub ? `<p>${sub}</p>` : ""}</div><div class="adm-head-r">${right}</div></header>`;
@@ -784,6 +784,52 @@ async function promotions(main) {
     try { await api("promotions", body); toast("Promotions saved. Live in the shop within a minute."); go("promotions"); }
     catch (x) { err.textContent = x.message; btn.disabled = false; }
   });
+}
+
+// ---------------- promo codes (kept in Stripe; see lib/promo-codes.js) ----------------
+async function codes(main) {
+  const { codes: list, live } = await api("promo-codes");
+  const off = (c) => (c.type === "percent" ? `${c.value}% off` : `${aud(c.value, c.value % 1 ? 2 : 0)} off`);
+  const day = (t) => new Date(t * 1000).toLocaleDateString("en-AU", { timeZone: "Australia/Sydney", day: "numeric", month: "short", year: "numeric" });
+  main.innerHTML = head("Promo codes", `Customers type the code in their cart or on the payment page. It comes off the shoes, not the shipping, and works on top of sale prices.${live ? "" : " <b>Stripe is in test mode.</b>"}`) + `
+    <section class="adm-card"><h2>New code</h2>
+      <form class="adm-form" novalidate>
+        <div class="adm-grid3">
+          <label>Code<input name="code" maxlength="30" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="WELCOME10" style="text-transform:uppercase"></label>
+          <label>Discount type<select name="type"><option value="percent">Percentage off</option><option value="amount">Dollars off</option></select></label>
+          <label><span data-o="unit">Percent off (%)</span><input name="value" type="number" min="1" step="1" placeholder="10"></label>
+          <label><span>Minimum spend (A$) <small data-o="min">optional</small></span><input name="minSpend" type="number" min="0" step="1" placeholder="No minimum"></label>
+          <label><span>Total uses <small>optional, across all customers</small></span><input name="maxUses" type="number" min="1" step="1" placeholder="No limit"></label>
+          <label><span>Last day <small>optional, ends at midnight Sydney time</small></span><input name="expires" type="date"></label>
+        </div>
+        <p class="adm-err" role="alert" data-o="err"></p>
+        <div class="adm-row"><button class="adm-btn primary" type="submit">Create code</button></div>
+      </form>
+    </section>
+    <section class="adm-card"><h2>Your codes</h2>
+      ${list.length ? `<div class="adm-table-wrap"><table class="adm-table"><thead><tr><th>Code</th><th>Discount</th><th>Min spend</th><th>Used</th><th>Last day</th><th>Status</th><th></th></tr></thead><tbody>
+        ${list.map((c) => `<tr><td><b>${esc(c.code)}</b></td><td>${off(c)}</td><td>${c.minSpend ? aud(c.minSpend) : "None"}</td><td>${c.used}${c.maxUses ? ` of ${c.maxUses}` : ""}</td><td>${c.expires ? day(c.expires) : "No end"}</td><td>${c.status}</td>
+          <td class="num">${["Active", "Off"].includes(c.status) ? `<button class="adm-btn sm" type="button" data-id="${esc(c.id)}" data-on="${c.status === "Off"}">${c.status === "Off" ? "Switch on" : "Switch off"}</button>` : ""}</td></tr>`).join("")}
+      </tbody></table></div>` : `<p class="adm-empty">No promo codes yet.</p>`}
+    </section>`;
+  const form = main.querySelector("form"), err = main.querySelector('[data-o="err"]');
+  form.type.addEventListener("change", () => {
+    const pc = form.type.value === "percent";
+    main.querySelector('[data-o="unit"]').textContent = pc ? "Percent off (%)" : "Dollars off (A$)";
+    main.querySelector('[data-o="min"]').textContent = pc ? "optional" : "must be more than the discount";
+  });
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault(); err.textContent = "";
+    const btn = form.querySelector('[type="submit"]'); btn.disabled = true;
+    const f = Object.fromEntries(["code", "type", "value", "minSpend", "maxUses", "expires"].map((k) => [k, form.elements[k].value]));
+    try { const r = await api("promo-create", f); toast(`${r.code} is ready to use.`); go("codes"); }
+    catch (x) { err.textContent = x.message; btn.disabled = false; }
+  });
+  main.querySelectorAll("[data-id]").forEach((b) => b.addEventListener("click", async () => {
+    b.disabled = true;
+    try { await api("promo-active", { id: b.dataset.id, active: b.dataset.on === "true" }); go("codes"); }
+    catch (x) { toast(x.message); b.disabled = false; }
+  }));
 }
 
 async function customers(main) {

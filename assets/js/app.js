@@ -1,5 +1,6 @@
 /* YOLO Australia — site behaviour (ES module, no build step, no dependencies).
    Loaded after /lib/catalog.js and /lib/shop-config.js, which set window.YOLO_PRODUCTS / YOLO_SHOP. */
+import { searchProducts, colourInQuery } from "/lib/search.js?v=1";
 const CFG = window.YOLO_CONFIG || {};
 await (window.YOLO_CATALOG_READY || null);           // admin edits (see lib/live-catalog.js)
 const PRODUCTS = window.YOLO_PRODUCTS || [];
@@ -96,6 +97,28 @@ const Cart = {
   }
 };
 
+// Promo code typed in the cart. The server checks it here and again at checkout; this only shows the saving.
+const PROMO_KEY = "yolo-promo-v1";
+const Promo = {
+  now: null,
+  load() { try { this.now = JSON.parse(localStorage.getItem(PROMO_KEY) || "null"); } catch { this.now = null; } },
+  set(p) { this.now = p; try { if (p) localStorage.setItem(PROMO_KEY, JSON.stringify(p)); else localStorage.removeItem(PROMO_KEY); } catch {} renderCart(); },
+  short(subtotal) { return this.now && subtotal < (this.now.minSpend || 0); },     // cart has dropped under the minimum spend
+  off(subtotal) { return !this.now || this.short(subtotal) ? 0 : Math.round(Math.min(subtotal, this.now.type === "percent" ? subtotal * this.now.value / 100 : this.now.value) * 100) / 100; }
+};
+async function applyPromo(e) {
+  e.preventDefault();
+  const input = $("#promo-input"), btn = $("#promo-apply"), err = $("#promo-error"), code = input.value.trim();
+  if (!code) { input.focus(); return; }
+  btn.disabled = true; err.textContent = "";
+  try {
+    const res = await fetch("/api/promo", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code, items: Cart.items }) });
+    const d = await res.json().catch(() => ({}));
+    if (res.ok && d.code) { input.value = ""; Promo.set(d); $("#promo-remove").focus(); } else err.textContent = d.error || "We couldn't check that code. Please try again.";
+  } catch { err.textContent = "Couldn't check that code. Check your connection and try again."; }
+  btn.disabled = false;
+}
+
 function openCart(open = true) {
   $("#cart-drawer")?.classList.toggle("open", open);
   $("#cart-overlay")?.classList.toggle("open", open);
@@ -131,7 +154,13 @@ function renderCart() {
   const toFree = Math.max(0, SHOP.shipping.freeOver - subtotal);
   $("#cart-subtotal").textContent = aud(subtotal);
   $("#cart-shipping").textContent = ship ? aud(ship) : "Free";
-  $("#cart-total").textContent = aud(subtotal + ship);
+  const off = Promo.off(subtotal);
+  $("#promo-form").hidden = Boolean(Promo.now);
+  $("#promo-row").hidden = !Promo.now;
+  if (Promo.now) { $("#promo-code").textContent = Promo.now.code; $("#promo-off").textContent = off ? `−${aud(off)}` : aud(0); $("#promo-error").textContent = ""; }
+  $("#promo-short").hidden = !Promo.short(subtotal);
+  if (Promo.short(subtotal)) $("#promo-short").textContent = `Add ${aud(Promo.now.minSpend - subtotal)} more to use ${Promo.now.code}.`;
+  $("#cart-total").textContent = aud(subtotal - off + ship);
   $("#cart-ship-note").textContent = toFree > 0 ? `Add ${aud(toFree)} more for free shipping.` : "You've got free shipping.";
   $("#cart-meter").style.width = `${Math.min(100, (subtotal / SHOP.shipping.freeOver) * 100)}%`;
   $("#cart-error").textContent = "";
@@ -147,8 +176,16 @@ function mountCart() {
         <div class="ship-meter" aria-hidden="true"><i id="cart-meter"></i></div>
         <p class="cart-note" id="cart-ship-note"></p>
         <div class="cart-row"><span>Subtotal</span><span id="cart-subtotal"></span></div>
+        <div class="cart-row" id="promo-row" hidden><span>Promo <b id="promo-code"></b> <button class="remove" id="promo-remove" type="button" aria-label="Remove promo code">Remove</button></span><span id="promo-off"></span></div>
+        <p class="cart-note" id="promo-short" hidden></p>
         <div class="cart-row"><span>Shipping</span><span id="cart-shipping"></span></div>
         <div class="cart-row total"><span>Total</span><span id="cart-total"></span></div>
+        <form class="promo-form" id="promo-form">
+          <label class="sr-only" for="promo-input">Promo code</label>
+          <input id="promo-input" type="text" placeholder="Promo code" maxlength="30" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="promo-error">
+          <button id="promo-apply" type="submit">Apply</button>
+        </form>
+        <p class="cart-error" id="promo-error" role="alert"></p>
         <p class="cart-note">Prices in AUD, including GST.</p>
         <p class="cart-error" id="cart-error" role="alert"></p>
         <button class="btn btn-primary btn-block" id="checkout-btn" type="button">Checkout securely</button>
@@ -164,7 +201,9 @@ function mountCart() {
     if (r) Cart.setQty(Number(r.dataset.rm), 0);
   });
   $("#checkout-btn").addEventListener("click", checkout);
-  Cart.load(); renderCart();
+  $("#promo-form").addEventListener("submit", applyPromo);
+  $("#promo-remove").addEventListener("click", () => { Promo.set(null); $("#promo-input").focus(); });
+  Promo.load(); Cart.load(); renderCart();
   if (new URLSearchParams(location.search).get("cart") === "open") openCart(true);
 }
 
@@ -172,15 +211,59 @@ async function checkout() {
   const btn = $("#checkout-btn"), err = $("#cart-error");
   btn.disabled = true; btn.textContent = "Opening secure checkout…"; err.textContent = "";
   try {
-    const res = await fetch("/api/checkout", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ items: Cart.items }) });
+    const res = await fetch("/api/checkout", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ items: Cart.items, promo: Promo.off(Cart.lines().reduce((s, l) => s + l.amount, 0)) ? Promo.now.code : undefined }) });
     const data = await res.json().catch(() => ({}));
     if (res.ok && data.url) { location.href = data.url; return; }
+    if (data.promoInvalid) Promo.set(null);     // ended since it was applied: show the full price before they pay
     err.textContent = data.error || "Checkout isn't available right now. Please try again.";
   } catch {
     err.textContent = "Couldn't reach checkout. Check your connection and try again.";
   }
   btn.disabled = false; btn.textContent = "Checkout securely";
 }
+
+/* ---------- Search (header button on every page) ---------- */
+const SEARCH_ICON = `<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>`;
+const SEARCH_MAX = 6;
+function mountSearch() {
+  document.body.insertAdjacentHTML("beforeend", `
+    <dialog class="search-panel" id="search-panel" aria-label="Search shoes">
+      <div class="wrap">
+        <form class="search-form" action="/shop" role="search">
+          ${SEARCH_ICON}
+          <label class="sr-only" for="search-input">Search shoes</label>
+          <input id="search-input" name="q" type="search" placeholder="Search shoes" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" maxlength="60">
+          <button class="search-close" type="button">Close</button>
+        </form>
+        <p class="search-status" id="search-status" aria-live="polite"></p>
+        <div class="search-results" id="search-results"></div>
+        <a class="search-all" id="search-all" href="/shop" hidden></a>
+      </div>
+    </dialog>`);
+  const dlg = $("#search-panel"), input = $("#search-input");
+  const show = () => {
+    const q = input.value.trim(), list = q ? searchProducts(PRODUCTS, q) : [], base = colourInQuery(PRODUCTS, q);
+    $("#search-status").textContent = !q ? "Try a style, colour or type, like “brown loafers”." : list.length ? `${list.length} style${list.length === 1 ? "" : "s"}` : `Nothing found for “${q}”. Try a style name or a colour.`;
+    $("#search-results").innerHTML = list.slice(0, SEARCH_MAX).map((p) => {
+      const c = base ? p.colourways.find((x) => x.base === base && x.photo) : null, img = c ? c.photo : mainImg(p);
+      return `<a class="search-hit" href="/product?m=${encodeURIComponent(p.slug)}${c ? `&c=${encodeURIComponent(c.slug)}` : ""}">
+        ${img ? `<img class="${imgClass(img)}" src="${esc(view(img, 160))}" alt="">` : "<span></span>"}
+        <span><b>${esc(p.name)}</b><small>${esc(CATEGORIES[p.category]?.label || "")}</small></span>
+        <span class="price">${priceHTML(p)}</span></a>`;
+    }).join("");
+    const all = $("#search-all");
+    all.hidden = list.length <= SEARCH_MAX;
+    all.href = `/shop?q=${encodeURIComponent(q)}`;
+    all.textContent = `See all ${list.length} styles`;
+  };
+  input.addEventListener("input", show);
+  input.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); dlg.close(); } });   // browsers would only clear the box
+  $(".search-form", dlg).addEventListener("submit", (e) => { if (!input.value.trim()) e.preventDefault(); });
+  $(".search-close", dlg).addEventListener("click", () => dlg.close());
+  dlg.addEventListener("click", (e) => { if (e.target === dlg) dlg.close(); });   // click outside the panel
+  show();
+}
+function openSearch() { const dlg = $("#search-panel"); if (!dlg.open) dlg.showModal(); $("#search-input").select(); }
 
 /* ---------- Header & footer ---------- */
 function renderChrome() {
@@ -200,19 +283,22 @@ function renderChrome() {
           ${Object.entries(CATEGORIES).map(([k, v]) => link(`/shop?c=${k}`, v.label, page === "shop" && cat === k)).join("")}
           ${link("/try-on", "Try on", page === "try-on")}
           ${link("/contact", "Contact", page === "contact")}
+          ${link("/account", '<span data-o="acct">Sign in</span>', page === "account").replace("<a ", '<a class="nav-account" ')}
         </nav>
         <div class="header-actions">
+          <button class="search-btn" type="button" aria-label="Search shoes" aria-haspopup="dialog">${SEARCH_ICON}</button>
           <a class="account-link" href="/account"${page === "account" ? ' aria-current="page"' : ""}><span class="label" data-o="acct">Sign in</span></a>
           <button class="cart-btn" type="button" aria-label="Open cart"><span class="label">Cart</span> <span class="count">0</span></button>
           <button class="nav-toggle" aria-label="Open menu" aria-expanded="false" aria-controls="nav"><span></span><span></span><span></span></button>
         </div>
       </div>`;
     fetch("/api/account?a=me", { credentials: "same-origin" }).then((r) => (r.ok ? r.json() : null)).then((d) => {
-      if (d?.user) $('[data-o="acct"]', header).textContent = (d.user.name || "").split(" ")[0] || "Account";
+      if (d?.user) $$('[data-o="acct"]', header).forEach((el) => { el.textContent = (d.user.name || "").split(" ")[0] || "Account"; });
     }).catch(() => {});
     const toggle = $(".nav-toggle", header), nav = $(".nav", header);
     toggle.addEventListener("click", () => { const open = nav.classList.toggle("open"); toggle.setAttribute("aria-expanded", String(open)); });
     $(".cart-btn", header).addEventListener("click", () => openCart(true));
+    $(".search-btn", header).addEventListener("click", openSearch);
     const onScroll = () => header.classList.toggle("scrolled", window.scrollY > 30);
     window.addEventListener("scroll", onScroll, { passive: true }); onScroll();
   }
@@ -444,7 +530,7 @@ function initShop() {
   const hasSale = saleList().length > 0;
   const validCat = (c) => Boolean(CATEGORIES[c]) || (c === "sale" && hasSale);
   const inCat = (p, c) => c === "all" || (c === "sale" ? saleList().includes(p) : p.category === c);
-  const state = { cat: validCat(params.get("c")) ? params.get("c") : "all", colour: "all", sort: "featured" };
+  const state = { cat: validCat(params.get("c")) ? params.get("c") : "all", colour: "all", sort: "featured", q: (params.get("q") || "").trim().slice(0, 60) };
   const colours = Array.from(new Set(PRODUCTS.flatMap((p) => p.colourways.map((c) => c.base)))).filter((c) => c !== "Assorted").sort();
   const catChips = $("#cat-filters");
   catChips.innerHTML = [["all", "All"], ...(hasSale ? [["sale", "Sale"]] : []), ...Object.entries(CATEGORIES).map(([k, v]) => [k, v.label])]
@@ -457,11 +543,12 @@ function initShop() {
   initCarousel(showcase);
 
   function render() {
-    let list = PRODUCTS.filter((p) => inCat(p, state.cat) && (state.colour === "all" || p.colourways.some((c) => c.base === state.colour)));
+    let list = searchProducts(PRODUCTS, state.q).filter((p) => inCat(p, state.cat) && (state.colour === "all" || p.colourways.some((c) => c.base === state.colour)));
     if (state.sort === "price-asc") list = list.slice().sort((a, b) => priceNow(a) - priceNow(b));
     if (state.sort === "price-desc") list = list.slice().sort((a, b) => priceNow(b) - priceNow(a));
     if (state.sort === "name") list = list.slice().sort((a, b) => a.name.localeCompare(b.name));
-    grid.innerHTML = list.length ? list.map((p) => productCard(p, state.colour)).join("") : `<p class="empty">No styles match those filters.</p>`;
+    grid.innerHTML = list.length ? list.map((p) => productCard(p, state.colour === "all" ? colourInQuery(PRODUCTS, state.q) : state.colour)).join("")
+      : state.q ? `<p class="empty">Nothing found for “${esc(state.q)}”${state.cat !== "all" || state.colour !== "all" ? " with these filters" : ""}. <button type="button" class="link-btn" id="clear-search">Show all styles</button></p>` : `<p class="empty">No styles match those filters.</p>`;
     $("#result-count").textContent = `${list.length} style${list.length === 1 ? "" : "s"}`;
     $("#shop-title").textContent = state.cat === "all" ? "Shop all" : state.cat === "sale" ? (SALE?.name || "Sale") : CATEGORIES[state.cat].label;
     $$(".chip", catChips).forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.cat === state.cat)));
@@ -475,9 +562,26 @@ function initShop() {
     history.replaceState(null, "", url);
     render();
   });
+  const box = $("#shop-search");
+  box.value = state.q;
+  let typing;
+  const setQuery = (q) => {
+    state.q = q.trim();
+    const url = new URL(location.href);
+    if (state.q) url.searchParams.set("q", state.q); else url.searchParams.delete("q");
+    history.replaceState(null, "", url);
+    render();
+  };
+  box.addEventListener("input", () => { clearTimeout(typing); typing = setTimeout(() => setQuery(box.value), 150); });
+  grid.addEventListener("click", (e) => {
+    if (!e.target.closest("#clear-search")) return;
+    box.value = ""; state.cat = "all"; state.colour = "all"; colourSel.value = "all";
+    history.replaceState(null, "", "/shop"); setQuery(""); box.focus();
+  });
   colourSel.addEventListener("change", () => { state.colour = colourSel.value; render(); });
   $("#sort").addEventListener("change", (e) => { state.sort = e.target.value; render(); });
   render();
+  if (state.q) $("#cat-filters").scrollIntoView();   // came from the header search: go straight to the results
 }
 
 /* ---------- Product page ---------- */
@@ -779,12 +883,12 @@ function initSale() {
 /* ---------- Order success ---------- */
 function initSuccess() {
   if (document.body.dataset.page !== "success") return;
-  Cart.clear();
+  Cart.clear(); Promo.set(null);
 }
 
 function boot() {
   renderChrome();
-  mountCart();
+  mountCart(); mountSearch();
   initHero(); initSale(); initHome(); initShop(); initProduct(); initContact(); initSuccess();
   bindTilt(); bindReveal(); bindMagnetic(); bindProgress();
 }

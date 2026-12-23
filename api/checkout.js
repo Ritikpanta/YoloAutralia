@@ -1,9 +1,10 @@
-// POST /api/checkout  { items: [{slug, colour, size, qty, note}] }  ->  { url } (Stripe Checkout)
+// POST /api/checkout  { items: [{slug, colour, size, qty, note}], promo?: "CODE" }  ->  { url } (Stripe Checkout)
 import { priceCart, encodeLine } from "../lib/cart-logic.js";
 import { SHOP } from "../lib/shop-config.js";
 import { stripe } from "../lib/stripe.js";
 import { sheetsConfigured, readInventory, findRow, available } from "../lib/sheets.js";
 import { liveProducts } from "../lib/catalog-live.js";
+import { checkPromo } from "../lib/promo-codes.js";
 import { customerFrom } from "../lib/auth.js";
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
@@ -42,11 +43,21 @@ export async function POST(request) {
     }
   }
 
+  let promo = null;
+  if (body.promo) {
+    let r;
+    try { r = await checkPromo(body.promo, cart.subtotal); }
+    catch (e) { console.error("promo check failed", e); return json({ error: "We couldn't check your promo code just now. Try again, or remove it to continue." }, 502); }
+    if (r.error) return json({ error: r.error, promoInvalid: true }, 400);
+    promo = r.promo;
+  }
+
   const origin = siteOrigin(request);
   const absolute = (src) => (/^https?:/.test(src) ? src : `${origin}${src}`);
   const gst = process.env.STRIPE_GST_RATE_ID;
   const metadata = { source: "yolo-au-web", lines: String(cart.lines.length) };
   cart.lines.forEach((l, i) => { metadata[`l${i}`] = encodeLine(l); });
+  if (promo) metadata.promo = promo.code;
 
   const params = {
     mode: "payment",
@@ -80,7 +91,8 @@ export async function POST(request) {
     ...(customerFrom(request)?.email ? { customer_email: customerFrom(request).email } : {}),
     billing_address_collection: "auto",
     invoice_creation: { enabled: true },
-    allow_promotion_codes: true,
+    // Stripe takes one or the other: the code from the cart, or a box to type one on its payment page
+    ...(promo ? { discounts: [{ promotion_code: promo.id }] } : { allow_promotion_codes: true }),
     metadata,
     payment_intent_data: { metadata }
   };

@@ -48,9 +48,11 @@ export async function POST(request) {
     const address = [ship.name, a.line1, a.line2, `${a.city || ""} ${a.state || ""} ${a.postal_code || ""}`.trim(), a.country].filter(Boolean).join(", ");
     const items = lines.map((l) => `${l.qty}× ${l.name}${l.colour ? " " + l.colour : ""} EU${l.size}`).join("; ");
 
+    const off = (s.total_details?.amount_discount || 0) / 100;
+    const promoNote = off ? `Promo code${s.metadata.promo ? " " + s.metadata.promo : ""}: A$${off.toFixed(2)} off` : "";
     const row = [
       sydneyTime(s.created), s.id, s.customer_details?.name || ship.name || "", s.customer_details?.email || "",
-      s.customer_details?.phone || "", address, items, (s.amount_total || 0) / 100, "yes", "",
+      s.customer_details?.phone || "", address, items, (s.amount_total || 0) / 100, "yes", promoNote,
       orderNo(s.id), "Processing", "", "", sydneyTime(Math.floor(Date.now() / 1000))
     ];
     await logOrder(row);
