@@ -2,7 +2,7 @@
    Height, weight and foot length -> recommended EU size, and a to-scale drawing of the foot inside the shoe.
    On /try-on it adds a shoe picker and a camera mode. The 3D model lives in walker3d.js (try-on page).
    Everything runs in the browser; nothing is uploaded. */
-import { footAndShoe, bmiOf, toePoint, footprint } from "./sizefit.js?v=12";
+import { footAndShoe, bmiOf, toePoint, footprint } from "./sizefit.js?v=13";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -16,6 +16,7 @@ const loadImg = (src) => {
 /**
  * @param {HTMLElement} root
  * @param {{products: object[], slug: string, picker?: boolean, camera?: boolean,
+ *          sizes?: () => number[],   // EU sizes of the shoe (default 39 to 43)
  *          getColour?: () => ({hex: string, name: string} | null), onPickSize?: (eu:number)=>void}} opts
  */
 export function mountFitPanel(root, opts) {
@@ -84,18 +85,19 @@ export function mountFitPanel(root, opts) {
   // ---------- numbers ----------
   function update() {
     const h = +inp.h.value, w = +inp.w.value, f = parseFloat(inp.f.value);
-    fit = footAndShoe(h, w, f);
+    const range = opts.sizes?.() || (window.YOLO_SIZES_FOR ? window.YOLO_SIZES_FOR(product) : [39, 43]), min = range[0], max = range.at(-1);
+    fit = footAndShoe(h, w, f, min, max);
     const bmi = bmiOf(h, w);
     $('[data-o="h"]').textContent = `${h} cm`;
     $('[data-o="w"]').textContent = `${w} kg`;
     $('[data-o="eu"]').textContent = `EU ${fit.eu}`;
-    $('[data-o="alt"]').textContent = `≈ AU/UK ${ALT[fit.eu][0]} · US ${ALT[fit.eu][1]}`;
+    $('[data-o="alt"]').textContent = min === 39 ? `≈ AU/UK ${ALT[fit.eu][0]} · US ${ALT[fit.eu][1]}` : "";   // the table is men's sizes only
     const raw = Math.round(fit.euExact);
     let note = fit.estimated ? `Estimated from your height (foot ≈ ${fit.footCm} cm). Measure your foot for a better match.` : `Based on a ${fit.footCm} cm foot.`;
-    if (raw < 39) note = `Your foot (${fit.footCm} cm) is shorter than our range, which starts at EU 39. EU 39 may feel loose.`;
-    else if (raw > 43) note = `Your foot (${fit.footCm} cm) is longer than our range, which ends at EU 43. EU 43 may feel tight.`;
-    else if (Math.abs(fit.euExact - raw) > 0.35) note += ` You're between sizes. EU ${Math.min(43, Math.ceil(fit.euExact))} gives more room.`;
-    if (bmi >= 30 && raw >= 39 && raw < 43) note += " If your feet are wide, consider half a size to one size up.";
+    if (raw < min) note = `Your foot (${fit.footCm} cm) is shorter than this shoe's range, which starts at EU ${min}. EU ${min} may feel loose.`;
+    else if (raw > max) note = `Your foot (${fit.footCm} cm) is longer than this shoe's range, which ends at EU ${max}. EU ${max} may feel tight.`;
+    else if (Math.abs(fit.euExact - raw) > 0.35) note += ` You're between sizes. EU ${Math.min(max, Math.ceil(fit.euExact))} gives more room.`;
+    if (bmi >= 30 && raw >= min && raw < max) note += " If your feet are wide, consider half a size to one size up.";
     $('[data-o="note"]').textContent = note;
     $('[data-a="pick"]').textContent = opts.onPickSize ? `Select EU ${fit.eu}` : `Choose colour & add EU ${fit.eu}`;
     if (lastEU !== fit.eu) { const r = $(".result"); r.classList.remove("pop"); void r.offsetWidth; r.classList.add("pop"); lastEU = fit.eu; }

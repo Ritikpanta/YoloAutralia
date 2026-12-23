@@ -72,7 +72,7 @@ h3 { font-size: 20px; }
 .nav a[aria-current="page"]::after { content: ""; position: absolute; left: 50%; bottom: -4px; width: 5px; height: 5px; border-radius: 50%; background: var(--ink); transform: translateX(-50%); }
 .nav-toggle { display: none; background: none; border: 0; padding: 10px; cursor: pointer; }
 .nav-toggle span { display: block; width: 24px; height: 2px; background: var(--ink); margin: 5px 0; }
-@media (max-width: 820px) {
+@media (max-width: 960px) {
   .nav-toggle { display: block; }
   .nav { position: absolute; top: 76px; left: 0; right: 0; flex-direction: column; gap: 0; background: var(--bg-2); padding: 8px 24px 20px; display: none; box-shadow: 0 20px 30px -20px rgba(0,0,0,.3); }
   .nav.open { display: flex; }
@@ -146,7 +146,7 @@ section.block { padding: 110px 0; position: relative; }
 .tilt .depth-2 { transform: translateZ(70px); }
 
 /* Category tiles */
-.categories { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 20px; perspective: 1200px; }
+.categories { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; perspective: 1200px; }
 .cat-tile { position: relative; min-height: 380px; border-radius: var(--radius); overflow: hidden; text-decoration: none; padding: 24px; display: flex; flex-direction: column; justify-content: flex-end; background: var(--bg-2); }
 .cat-tile .art.blend { mix-blend-mode: multiply; }
 .cat-tile .art { position: absolute; left: 6%; right: 6%; top: 8%; height: 58%; display: grid; place-items: center; }
@@ -570,9 +570,9 @@ body:has(main > .eoy:first-child:not([hidden])) .site-header { background: rgba(
 /* "Sale" leads the nav while the sale is on */
 .nav a.nav-sale { color: var(--ink); font-weight: 800; }
 
-/* Nav fits on one line between the phone menu (820px) and full desktop */
+/* Nav fits on one line between the phone menu (960px) and full desktop */
 .nav a { white-space: nowrap; }
-@media (max-width: 1180px) and (min-width: 821px) {
+@media (max-width: 1280px) and (min-width: 961px) {
   .nav { gap: 16px; }
   .nav a { font-size: 13px; }
   .site-header .wrap { gap: 14px; }

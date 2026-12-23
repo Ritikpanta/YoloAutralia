@@ -1,6 +1,6 @@
 /* YOLO Australia — site behaviour (ES module, no build step, no dependencies).
    Loaded after /lib/catalog.js and /lib/shop-config.js, which set window.YOLO_PRODUCTS / YOLO_SHOP. */
-import { searchProducts, colourInQuery } from "/lib/search.js?v=1";
+import { searchProducts, colourInQuery } from "/lib/search.js?v=2";
 const CFG = window.YOLO_CONFIG || {};
 await (window.YOLO_CATALOG_READY || null);           // admin edits (see lib/live-catalog.js)
 const PRODUCTS = window.YOLO_PRODUCTS || [];
@@ -14,7 +14,14 @@ const CATEGORIES = {
   sneakers: { label: "Sneakers", blurb: "Everyday and dress sneakers." },
   boots: { label: "Boots", blurb: "Chelsea, zip-up and work boots." }
 };
-const SIZES = [39, 40, 41, 42, 43];
+// Women's and unisex shoes have their own section instead of sitting under a category (product.section)
+const SECTIONS = {
+  women: { label: "Women", blurb: "Women's sneakers in EU 35 to 39." },
+  unisex: { label: "Unisex", blurb: "One style for everyone, in EU 35 to 43." }
+};
+const GROUPS = { ...CATEGORIES, ...SECTIONS };
+const groupOf = (p) => (SECTIONS[p.section] ? p.section : p.category);
+const sizesFor = window.YOLO_SIZES_FOR || (() => [39, 40, 41, 42, 43]);
 const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 const canHover = window.matchMedia("(hover: hover)").matches;
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -254,7 +261,7 @@ function mountSearch() {
       const c = base ? p.colourways.find((x) => x.base === base && x.photo) : null, img = c ? c.photo : mainImg(p);
       return `<a class="search-hit" href="/product?m=${encodeURIComponent(p.slug)}${c ? `&c=${encodeURIComponent(c.slug)}` : ""}">
         ${img ? `<img class="${imgClass(img)}" src="${esc(view(img, 160))}" alt="">` : "<span></span>"}
-        <span><b>${esc(p.name)}</b><small>${esc(CATEGORIES[p.category]?.label || "")}</small></span>
+        <span><b>${esc(p.name)}</b><small>${esc(GROUPS[groupOf(p)]?.label || "")}</small></span>
         <span class="price">${priceHTML(p)}</span></a>`;
     }).join("");
     const all = $("#search-all");
@@ -286,7 +293,7 @@ function renderChrome() {
         <nav class="nav" id="nav" aria-label="Main">
           ${saleOn ? link("/shop?c=sale", "Sale", page === "shop" && cat === "sale").replace("<a ", '<a class="nav-sale" ') : ""}
           ${link("/shop", "Shop all", page === "shop" && !cat)}
-          ${Object.entries(CATEGORIES).map(([k, v]) => link(`/shop?c=${k}`, v.label, page === "shop" && cat === k)).join("")}
+          ${Object.entries(GROUPS).map(([k, v]) => link(`/shop?c=${k}`, v.label, page === "shop" && cat === k)).join("")}
           ${link("/try-on", "Try on", page === "try-on")}
           ${link("/contact", "Contact", page === "contact")}
           ${link("/account", '<span data-o="acct">Sign in</span>', page === "account").replace("<a ", '<a class="nav-account" ')}
@@ -315,7 +322,7 @@ function renderChrome() {
       <div class="wrap">
         <div class="footer-grid">
           <div>${logo}<p class="lede">${esc(CFG.tagline || "")}. Shipped across Australia.</p></div>
-          <div><h4>Shop</h4>${Object.entries(CATEGORIES).map(([k, v]) => `<a href="/shop?c=${k}">${v.label}</a>`).join("")}</div>
+          <div><h4>Shop</h4>${Object.entries(GROUPS).map(([k, v]) => `<a href="/shop?c=${k}">${v.label}</a>`).join("")}</div>
           <div><h4>Help</h4><a href="/track">Track your order</a><a href="/contact">Contact us</a><a href="/contact#faq">Sizing &amp; delivery</a></div>
           <div><h4>Follow</h4>
             ${s.instagram ? `<a href="${esc(s.instagram)}" target="_blank" rel="noopener">Instagram</a>` : ""}
@@ -338,7 +345,7 @@ function productCard(p, base) {
   return `<a class="card tilt reveal" href="/product?m=${encodeURIComponent(p.slug)}${pick ? `&c=${encodeURIComponent(pick.slug)}` : ""}">
       <div class="card-media">${tag}<span class="stock-left" data-stock="${esc(p.slug)}" hidden></span>${img ? `<img class="${imgClass(img)}" src="${esc(view(img, 600))}" alt="${esc(p.name)}" loading="lazy" decoding="async">` : ""}</div>
       <div class="card-body depth-1">
-        <div><h3>${esc(p.name)}</h3><div class="cat">${esc(CATEGORIES[p.category].label)}${p.colourways.length ? ` · ${p.colourways.length} colour${p.colourways.length > 1 ? "s" : ""}` : ""}</div></div>
+        <div><h3>${esc(p.name)}</h3><div class="cat">${esc(GROUPS[groupOf(p)].label)}${p.colourways.length ? ` · ${p.colourways.length} colour${p.colourways.length > 1 ? "s" : ""}` : ""}</div></div>
         <div class="price">${priceHTML(p)}</div>
       </div>
       <div class="swatches">${swatches}</div>
@@ -486,13 +493,13 @@ function initHero() {
 function initHome() {
   const cats = $("#categories");
   if (cats) {
-    const coverFor = { loafers: "polo-horsebit-loafers", formals: "odin", sneakers: "series-001", boots: "zane-zipper-boot" };
-    cats.innerHTML = Object.entries(CATEGORIES).map(([key, c]) => {
-      const n = PRODUCTS.filter((p) => p.category === key).length;
-      const cover = bySlug(coverFor[key]) || PRODUCTS.find((p) => p.category === key);
+    const coverFor = { loafers: "polo-horsebit-loafers", formals: "odin", sneakers: "capri", boots: "zane-zipper-boot", women: "series-001", unisex: "essential-vegan" };
+    cats.innerHTML = Object.entries(GROUPS).map(([key, c]) => {
+      const n = PRODUCTS.filter((p) => groupOf(p) === key).length;
+      const cover = bySlug(coverFor[key]) || PRODUCTS.find((p) => groupOf(p) === key);
       const src = cover && mainImg(cover);
       return `<a class="cat-tile tilt reveal" data-tilt-max="8" href="/shop?c=${key}">
-          <span class="count">${n} styles</span>
+          <span class="count">${n} style${n === 1 ? "" : "s"}</span>
           <div class="art depth-2${src && !isCut(src) ? " blend" : ""}">${src ? `<img class="${imgClass(src)}" src="${esc(src)}" alt="" loading="lazy">` : ""}</div>
           <h3 class="depth-1">${c.label}</h3><p class="depth-1">${c.blurb}</p>
         </a>`;
@@ -534,12 +541,12 @@ function initShop() {
   if (!grid) return;
   const params = new URLSearchParams(location.search);
   const hasSale = saleList().length > 0;
-  const validCat = (c) => Boolean(CATEGORIES[c]) || (c === "sale" && hasSale);
-  const inCat = (p, c) => c === "all" || (c === "sale" ? saleList().includes(p) : p.category === c);
+  const validCat = (c) => Boolean(GROUPS[c]) || (c === "sale" && hasSale);
+  const inCat = (p, c) => c === "all" || (c === "sale" ? saleList().includes(p) : groupOf(p) === c);
   const state = { cat: validCat(params.get("c")) ? params.get("c") : "all", colour: "all", sort: "featured", q: (params.get("q") || "").trim().slice(0, 60) };
   const colours = Array.from(new Set(PRODUCTS.flatMap((p) => p.colourways.map((c) => c.base)))).filter((c) => c !== "Assorted").sort();
   const catChips = $("#cat-filters");
-  catChips.innerHTML = [["all", "All"], ...(hasSale ? [["sale", "Sale"]] : []), ...Object.entries(CATEGORIES).map(([k, v]) => [k, v.label])]
+  catChips.innerHTML = [["all", "All"], ...(hasSale ? [["sale", "Sale"]] : []), ...Object.entries(GROUPS).map(([k, v]) => [k, v.label])]
     .map(([k, l]) => `<button type="button" class="chip" data-cat="${k}" aria-pressed="${state.cat === k}">${l}</button>`).join("");
   const colourSel = $("#colour-filter");
   colourSel.innerHTML = `<option value="all">All colours</option>` + colours.map((c) => `<option value="${c}">${c}</option>`).join("");
@@ -556,7 +563,7 @@ function initShop() {
     grid.innerHTML = list.length ? list.map((p) => productCard(p, state.colour === "all" ? colourInQuery(PRODUCTS, state.q) : state.colour)).join("")
       : state.q ? `<p class="empty">Nothing found for “${esc(state.q)}”${state.cat !== "all" || state.colour !== "all" ? " with these filters" : ""}. <button type="button" class="link-btn" id="clear-search">Show all styles</button></p>` : `<p class="empty">No styles match those filters.</p>`;
     $("#result-count").textContent = `${list.length} style${list.length === 1 ? "" : "s"}`;
-    $("#shop-title").textContent = state.cat === "all" ? "Shop all" : state.cat === "sale" ? (SALE?.name || "Sale") : CATEGORIES[state.cat].label;
+    $("#shop-title").textContent = state.cat === "all" ? "Shop all" : state.cat === "sale" ? (SALE?.name || "Sale") : GROUPS[state.cat].label;
     $$(".chip", catChips).forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.cat === state.cat)));
     bindTilt(grid); bindReveal(grid); fillStockTags(grid); bindSwatches(grid);
   }
@@ -605,7 +612,7 @@ function initProduct() {
     || (p.cutout && p.colourways.find((c) => c.photo === p.cutout))
     || p.colourways.find((c) => c.photo) || p.colourways[0] || null;
   let fitPanel = null;
-  let size = SIZES.includes(Number(params.get("s"))) ? Number(params.get("s")) : null, live = null; // live: from /api/stock
+  let size = sizesFor(p, colour).includes(Number(params.get("s"))) ? Number(params.get("s")) : null, live = null; // live: from /api/stock
 
   root.innerHTML = `
     <div class="gallery">
@@ -618,7 +625,7 @@ function initProduct() {
       <div class="thumbs" id="thumbs"></div>
     </div>
     <div>
-      <div class="breadcrumb"><a href="/shop">Shop</a> / <a href="/shop?c=${p.category}">${CATEGORIES[p.category].label}</a></div>
+      <div class="breadcrumb"><a href="/shop">Shop</a> / <a href="/shop?c=${groupOf(p)}">${GROUPS[groupOf(p)].label}</a></div>
       ${onSale(p) ? `<p class="hs-label">${esc(SALE?.name || "On sale")}</p>` : HERO.slug === p.slug && HERO.label ? `<span class="badge"><i></i>${esc(HERO.label)}</span>` : ""}
       <h1>${esc(p.name)}</h1>
       <div class="price-lg${onSale(p) ? " is-sale" : ""}">${aud(priceNow(p))}${onSale(p) ? `<s>${aud(p.price)}</s>` : ""}</div>
@@ -741,8 +748,9 @@ function initProduct() {
       $("#colour-name").textContent = colour.name;
       $$(".colour-opt", colourOpts).forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.c === colour.slug)));
     }
-    const anyStock = SIZES.some((s) => stockFor(s) > 0);
-    sizeOpts.innerHTML = SIZES.map((s) => {
+    const sizes = sizesFor(p, colour);
+    const anyStock = sizes.some((s) => stockFor(s) > 0);
+    sizeOpts.innerHTML = sizes.map((s) => {
       const n = stockFor(s);
       const few = live && n > 0 && n <= LOW;
       return `<button type="button" class="size-opt${few ? " is-low" : ""}" data-s="${s}" ${n > 0 ? "" : "disabled"} aria-pressed="${size === s}" ${few ? `aria-label="EU ${s}, only ${n} left"` : ""}>${s}${few ? `<small>${n} left</small>` : ""}</button>`;
@@ -750,7 +758,7 @@ function initProduct() {
     $("#live-dot").hidden = !live;
     $("#size-name").textContent = size ? `EU ${size}` : "";
     const low = live && size ? stockFor(size) : 0;
-    const left = live ? SIZES.reduce((n, s) => n + stockFor(s), 0) : 0;
+    const left = live ? (colour ? live.left?.[colour.slug] : live.left) || 0 : 0;
     $("#size-note").textContent = !anyStock ? "Sold out in this colour. Message us to ask about restocks."
       : size && live && low <= LOW ? `Only ${low} left in EU ${size}.`
       : live && left <= LOW ? `Only ${left} left in this colour.`
@@ -777,9 +785,10 @@ function initProduct() {
       <div class="section-head"><div><p class="eyebrow">Your size</p><h2>Find your size in ${esc(p.name)}</h2></div></div>
       <div id="pdp-fit"></div>
     </section>`);
-  import("/assets/js/tryon.js?v=12").then(({ mountFitPanel }) => {
+  import("/assets/js/tryon.js?v=13").then(({ mountFitPanel }) => {
     fitPanel = mountFitPanel(document.getElementById("pdp-fit"), {
       products: PRODUCTS, slug: p.slug,
+      sizes: () => sizesFor(p, colour),
       getColour: () => (colour ? { hex: colour.hex, name: colour.name } : null),
       onPickSize: (eu) => {
         if (stockFor(eu) > 0) { size = eu; update(); $("#add-msg").textContent = `EU ${eu} selected. Add it to your cart when you're ready.`; }
@@ -789,7 +798,11 @@ function initProduct() {
     });
   }).catch((e) => console.info("Fit panel unavailable", e));
   fetch(`/api/stock?slug=${encodeURIComponent(p.slug)}`).then((r) => (r.ok ? r.json() : null)).then((d) => {
-    if (d && d.live) { live = d; if (size && stockFor(size) <= 0) size = null; update(); }
+    if (!d || !d.live) return;
+    live = d; if (size && stockFor(size) <= 0) size = null;
+    // No colour in the link and the one shown is sold out: open on a colour we do have
+    const inStock = colour && !params.get("c") && !live.left?.[colour.slug] && p.colourways.find((c) => live.left?.[c.slug] > 0);
+    if (inStock) colourOpts.querySelector(`.colour-opt[data-c="${inStock.slug}"]`).click(); else update();
   }).catch(() => {});
 }
 

@@ -224,3 +224,21 @@ test("paid order: gets an order number, texts the owners, and the customer can t
     for (const k of ["TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM", "ORDER_ALERT_PHONES"]) delete process.env[k];
   }
 });
+
+test("women's and unisex sizes: only the range each colour is made in, and only the colour in stock", async () => {
+  sheet.splice(4, 0, ["Series", "Series 001 Brown and tan", "Brown", "Sneakers", "", "", "", "", "", 1, 1],
+    ["Series", "Series 001 White and tan", "White", "Sneakers", "", "", "", "", "", 0, 0],
+    ["Essential", "White", "White", "Sneakers", "", "", "", "", "", 9, 9], ["Essential", "Brown", "Brown", "Sneakers", "", "", "", "", "", 17, 17]);
+  const buy = async (slug, colour, size, qty = 1) => (await checkout(req([{ slug, colour, size, qty }]))).status;
+  assert.equal(await buy("series-001", "brown-and-tan", 36), 200);
+  assert.equal(await buy("series-001", "brown-and-tan", 36, 2), 409);
+  assert.equal(await buy("series-001", "brown-and-tan", 42), 400);
+  assert.equal(await buy("series-001", "white-and-tan", 36), 409);
+  assert.equal(await buy("essential-vegan", "white", 35), 200);
+  assert.equal(await buy("essential-vegan", "brown", 35), 400);
+  assert.equal(await buy("odin", "patent-tan", 38), 400);
+  const d = await (await stock(new Request("https://yolo.example/api/stock?slug=series-001"))).json();
+  assert.deepEqual(d.colours["brown-and-tan"], { 35: 1, 36: 1, 37: 1, 38: 1, 39: 1 });
+  assert.equal(d.left["brown-and-tan"], 1);          // one pair, not one per size
+  assert.equal(d.left["white-and-tan"], 0);
+});

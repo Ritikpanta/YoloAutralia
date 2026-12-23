@@ -6,13 +6,13 @@ const smooth = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
 
 export const bmiOf = (heightCm, weightKg) => weightKg / Math.pow(heightCm / 100, 2);
 
-export function footAndShoe(heightCm, weightKg, footCm) {
+export function footAndShoe(heightCm, weightKg, footCm, min = 39, max = 43) {
   const est = !(footCm >= 20 && footCm <= 32);
   const L = est ? Math.round(heightCm * 0.152 * 10) / 10 : footCm;
   const bmi = weightKg / Math.pow(heightCm / 100, 2);
   const B = L * 0.39 * (1 + clamp((bmi - 22) / 10, -0.4, 1.5) * 0.05);    // foot breadth, cm
   const euExact = 1.5 * (L + 1.5);
-  const eu = clamp(Math.round(euExact), 39, 43);
+  const eu = clamp(Math.round(euExact), min, max);
   const inside = eu / 1.5, outer = inside + 1.2;
   return { footCm: L, estimated: est, breadthCm: B, euExact, eu, insideCm: inside, outerCm: outer, roomCm: inside - L };
 }

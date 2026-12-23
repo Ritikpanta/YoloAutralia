@@ -1,9 +1,10 @@
 // GET /api/stock?slug=odin  ->  live sizes per colourway from the Google Sheet
-// { live: true, colours: { "patent-tan": {39:1,40:1,...} }, any: {39:n,...} }
+// { live: true, colours: { "patent-tan": {39:1,40:1,...} }, any: {39:n,...}, left: { "patent-tan": 4 } or n }
 // GET /api/stock?all=1     ->  pairs left per product (all colourways and sizes), for the shop's "Only N left" tags
 // { live: true, totals: { "odin": 4, ... } }
 import { liveProducts } from "../lib/catalog-live.js";
 import { sheetsConfigured, readInventory, findRow, available } from "../lib/sheets.js";
+import { sizesFor } from "../lib/shop-config.js";
 
 const SIZES = [39, 40, 41, 42, 43];
 const json = (body, status = 200, cache = "public, s-maxage=30, stale-while-revalidate=120") =>
@@ -39,12 +40,13 @@ export async function GET(request) {
   if (!sheetsConfigured()) return json({ live: false }, 200, "no-store");
   try {
     const inv = await readInventory({ maxAge: 20_000, staleOk: true });
-    const sizesFor = (ref) => { const row = findRow(inv, ref || {}); return Object.fromEntries(SIZES.map((s) => [s, available(row, s)])); };
+    const sizeStock = (ref, c) => { const row = findRow(inv, ref || {}); return Object.fromEntries(sizesFor(p, c).map((s) => [s, available(row, s)])); };
+    const left = (ref) => rowTotal(findRow(inv, ref || {}));   // Bulk pairs show under every size, so the sizes can't be added up
     if (p.colourways.length) {
-      const colours = Object.fromEntries(p.colourways.map((c) => [c.slug, sizesFor(c.sheet)]));
-      return json({ live: true, colours });
+      const colours = Object.fromEntries(p.colourways.map((c) => [c.slug, sizeStock(c.sheet, c)]));
+      return json({ live: true, colours, left: Object.fromEntries(p.colourways.map((c) => [c.slug, left(c.sheet)])) });
     }
-    return json({ live: true, any: sizesFor(p.sheetRow) });
+    return json({ live: true, any: sizeStock(p.sheetRow), left: left(p.sheetRow) });
   } catch (e) {
     console.error("stock read failed", e);
     return json({ live: false }, 200, "no-store");
