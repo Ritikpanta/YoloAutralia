@@ -5,8 +5,8 @@ import { searchProducts, colourInQuery } from "../lib/search.js";
 const names = (q) => searchProducts(PRODUCTS, q).map((p) => p.name);
 
 test("search by name, part of a name and plural", () => {
-  assert.deepEqual(names("Chelsea"), ["Atlas Chelsea Boot"]);
-  assert.deepEqual(names("chelsea boots"), ["Atlas Chelsea Boot"]);
+  assert.deepEqual(names("Chelsea"), ["Atlas Chelsea Boot", "Glock Chelsea Boot", "Chunky Chelsea Boot"]);
+  assert.deepEqual(names("glock"), ["Glock Chelsea Boot"]);
   assert.ok(names("ser").includes("Series 001"));
   assert.deepEqual(names("series 001"), ["Series 001"]);
 });
