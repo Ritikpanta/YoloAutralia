@@ -16,7 +16,7 @@ function resetSheet() {
     ["Model", "Colourway", "Base Colour", "Category", "39", "40", "41", "42", "43", "Bulk", "Total Pairs"],
     ["Odin", "Patent Tan", "Tan", "Loafers & Dress", 1, 1, 1, 1, "", "", 4],
     ["Odin", "Black", "Black", "Loafers & Dress", "", "", 1, "", 1, "", 2],
-    ["Vista", "Vista", "Assorted", "Sneakers", "", "", "", "", "", 2, 2],
+    ["Vista", "Tan", "Tan", "Sneakers", "", "", "", "", "", 2, 2],
     ["TOTAL", "", "", "", 99, 99, 99, 99, 99, 99, 99]
   ];
   orders = []; stripeCalls = []; tabs = ["Master Inventory"];
@@ -72,7 +72,7 @@ test("free shipping at or over A$150", async () => {
 
 test("store-wide sale fallback: checkout charges the per-shoe sale price", async () => {
   SHOP.saleEvent.active = true;
-  const res = await checkout(req([{ slug: "odin", colour: "patent-tan", size: 41, qty: 1 }, { slug: "vista", size: 41, qty: 1, note: "Tan" }]));
+  const res = await checkout(req([{ slug: "odin", colour: "patent-tan", size: 41, qty: 1 }, { slug: "vista", colour: "tan", size: 41, qty: 1 }]));
   assert.equal(res.status, 200);
   assert.match(stripeCalls[0], /line_items\[0\]\[price_data\]\[unit_amount\]=6500/);   // Odin A$90 -> A$65
   assert.match(stripeCalls[0], /line_items\[1\]\[price_data\]\[unit_amount\]=6500/);   // Vista A$80 -> A$65
@@ -91,8 +91,8 @@ test("rejects more than available, summed across duplicate lines", async () => {
 });
 
 test("bulk rows (no size counts) use the Bulk column", async () => {
-  assert.equal((await checkout(req([{ slug: "vista", size: 42, qty: 2, note: "Tan" }]))).status, 200);
-  assert.equal((await checkout(req([{ slug: "vista", size: 42, qty: 3 }]))).status, 409);
+  assert.equal((await checkout(req([{ slug: "vista", colour: "tan", size: 42, qty: 2 }]))).status, 200);
+  assert.equal((await checkout(req([{ slug: "vista", colour: "tan", size: 42, qty: 3 }]))).status, 409);
 });
 
 test("validation errors", async () => {
@@ -122,7 +122,7 @@ function signed(event, secret = "whsec_test") {
 }
 const paidEvent = (id = "cs_paid") => ({ type: "checkout.session.completed", data: { object: {
   id, created: 1764000000, payment_status: "paid", amount_total: 9000 + 1200,
-  metadata: { source: "yolo-au-web", lines: "2", l0: "odin|patent-tan|41|1|", l1: "vista||42|1|Tan" },
+  metadata: { source: "yolo-au-web", lines: "2", l0: "odin|patent-tan|41|1|", l1: "vista|tan|42|1|" },
   customer_details: { name: "Sam Test", email: "sam@example.com", phone: "+61400000000" },
   shipping_details: { name: "Sam Test", address: { line1: "1 George St", city: "Sydney", state: "NSW", postal_code: "2000", country: "AU" } }
 } } });
@@ -235,7 +235,8 @@ test("women's and unisex sizes: only the range each colour is made in, and only 
   assert.equal(await buy("series-001", "brown-and-tan", 42), 400);
   assert.equal(await buy("series-001", "white-and-tan", 36), 409);
   assert.equal(await buy("essential-vegan", "white", 35), 200);
-  assert.equal(await buy("essential-vegan", "brown", 35), 400);
+  assert.equal(await buy("essential-vegan", "brown", 35), 200);
+  assert.equal(await buy("essential-vegan", "brown", 44), 400);
   assert.equal(await buy("odin", "patent-tan", 38), 400);
   const d = await (await stock(new Request("https://yolo.example/api/stock?slug=series-001"))).json();
   assert.deepEqual(d.colours["brown-and-tan"], { 35: 1, 36: 1, 37: 1, 38: 1, 39: 1 });
