@@ -1,11 +1,12 @@
 /* YOLO store admin (/yolo-admin). Google sign-in for listed admin emails only; every request is checked on the
    server (api/admin.js). Reads and writes the Yolo_StockRecord Google Sheet: Master Inventory (stock), Web Orders
    (sales), Website Products (product edits), Customers, Admin Log. */
-import { parseCommand, suggest, describe, COMMANDS, SIZES as CMD_SIZES } from "/lib/stock-command.js?v=1";
+import { parseCommand, suggest, describe, COMMANDS, SIZES as CMD_SIZES } from "/lib/stock-command.js?v=2";
 const root = document.getElementById("admin-root");
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const aud = (n, dp = 0) => "A$" + Number(n || 0).toLocaleString("en-AU", { minimumFractionDigits: dp, maximumFractionDigits: dp });
-const SIZES = [39, 40, 41, 42, 43];
+const SIZES = CMD_SIZES;                                  // every size column in the sheet
+const made = (r, s) => !r.range || r.range.includes(s);   // is this colour made in size s?
 const CATS = { loafers: "Loafers", formals: "Formals", sneakers: "Sneakers", boots: "Boots" };
 const api = async (a, body, qs = "") => {
   const res = await fetch(`/api/admin?a=${a}${qs}`, body === undefined ? { credentials: "same-origin" } :
@@ -290,7 +291,7 @@ async function inventory(main) {
   const d = await api("inventory"); inventoryRows = d.rows;
   const changes = new Map();
   const groups = new Map(); for (const r of d.rows) { if (!groups.has(r.model)) groups.set(r.model, []); groups.get(r.model).push(r); }
-  const problems = (r) => r.total === 0 ? "out" : r.sized && SIZES.some((s) => !r.sizes[s]) ? "gap" : "";
+  const problems = (r) => r.total === 0 ? "out" : r.sized && SIZES.some((s) => made(r, s) && !r.sizes[s]) ? "gap" : "";
   const thumb = (r) => r.product?.image ? `<img src="${esc(r.product.image)}" alt="" loading="lazy">` : `<span class="noimg">no photo</span>`;
   const catOpts = [...new Set(d.rows.map((r) => r.product?.category || "unlinked"))];
 
@@ -319,7 +320,7 @@ async function inventory(main) {
         <tbody>${list.map((r) => `<tr data-row="${r.rowNumber}" data-q="${esc((r.model + " " + r.colourway + " " + (r.product?.name || "")).toLowerCase())}" class="${problems(r)}">
           <td class="shoe">${r.product ? `<a href="/product?m=${esc(r.product.slug)}" target="_blank" rel="noopener" title="Open on the website">${thumb(r)}<span><b>${esc(r.product.name)}</b><small>${r.product.hidden ? "hidden from shop" : "view in shop ↗"}</small></span></a>` : `${thumb(r)}<span><small>not on the website</small></span>`}</td>
           <td><span class="cw">${r.product?.hex ? `<i class="sw" style="background:${esc(r.product.hex)}"></i>` : ""}${esc(r.colourway)}</span></td>
-          ${SIZES.map((s) => `<td class="num"><input type="number" min="0" max="9999" step="1" inputmode="numeric" value="${r.sizes[s]}" data-size="${s}" class="${r.sized && !r.sizes[s] ? "zero" : ""}" aria-label="${esc(r.model)} ${esc(r.colourway)} EU ${s}"></td>`).join("")}
+          ${SIZES.map((s) => `<td class="num"><input type="number" min="0" max="9999" step="1" inputmode="numeric" value="${r.sizes[s]}" data-size="${s}" class="${r.sized && made(r, s) && !r.sizes[s] ? "zero" : ""}" aria-label="${esc(r.model)} ${esc(r.colourway)} EU ${s}"></td>`).join("")}
           <td class="num"><input type="number" min="0" max="9999" step="1" inputmode="numeric" value="${r.bulk}" data-size="bulk" aria-label="${esc(r.model)} ${esc(r.colourway)} bulk"></td>
           <td class="num tot">${r.total}</td></tr>`).join("")}</tbody></table></div>
       </details>`;
@@ -336,7 +337,7 @@ async function inventory(main) {
     if (v === before) changes.delete(key); else changes.set(key, { rowNumber: r.rowNumber, size, value: v, before, label: `${r.model} / ${r.colourway} ${size === "bulk" ? "Bulk" : "EU " + size}` });
     inp.classList.toggle("changed", v !== before);
     const vals = [...tr.querySelectorAll("input")].map((i) => Math.max(0, Math.floor(+i.value || 0)));
-    tr.querySelector(".tot").textContent = vals.slice(0, 5).reduce((a, b) => a + b, 0) || vals[5];
+    tr.querySelector(".tot").textContent = vals.slice(0, SIZES.length).reduce((a, b) => a + b, 0) || vals[SIZES.length];
     refreshBtn();
   }));
 
@@ -350,7 +351,7 @@ async function inventory(main) {
       r.total = r.sized ? SIZES.reduce((n, s) => n + (r.sizes[s] || 0), 0) : r.bulk;
       for (const k of [...changes.keys()]) if (k.startsWith(r.rowNumber + ":")) { changes.delete(k); dropped++; }
       const tr = main.querySelector(`.adm-groups tr[data-row="${r.rowNumber}"]`); if (!tr) continue;
-      tr.querySelectorAll("input").forEach((i) => { const s = i.dataset.size; i.value = s === "bulk" ? r.bulk : r.sizes[s]; i.classList.remove("changed"); i.classList.toggle("zero", s !== "bulk" && r.sized && !r.sizes[s]); });
+      tr.querySelectorAll("input").forEach((i) => { const s = i.dataset.size; i.value = s === "bulk" ? r.bulk : r.sizes[s]; i.classList.remove("changed"); i.classList.toggle("zero", s !== "bulk" && r.sized && made(r, +s) && !r.sizes[s]); });
       tr.querySelector(".tot").textContent = r.total;
       tr.className = problems(r);
       tr.classList.add("flash"); setTimeout(() => tr.classList.remove("flash"), 1600);
@@ -456,7 +457,7 @@ function wireCmdConsole(main, { applyRows, pending, categories }) {
   scroll();
 
   const stockLine = (r) => `<b>${esc(r.model)} / ${esc(r.colourway)}</b> <span class="sizes">${
-    (Object.values(r.sizes).some((n) => n > 0) || !r.bulk) ? CMD_SIZES.map((s) => `<i class="${r.sizes[s] ? "" : "z"}">${s}<b>${r.sizes[s] || 0}</b></i>`).join("") : `<i>Bulk<b>${r.bulk}</b></i>`
+    (Object.values(r.sizes).some((n) => n > 0) || !r.bulk) ? CMD_SIZES.filter((s) => made(r, s) || r.sizes[s]).map((s) => `<i class="${r.sizes[s] ? "" : "z"}">${s}<b>${r.sizes[s] || 0}</b></i>`).join("") : `<i>Bulk<b>${r.bulk}</b></i>`
   }</span> <small>${r.retail ? "A$" + r.retail : ""}</small>`;
   const resultHtml = (res) => `<ul>${res.changes.map((c) => `<li>${esc(c.label)}: ${c.before} → <b>${c.after}</b></li>`).join("")}${res.rate ? `<li>${esc(res.rate.label)} rate: A$${res.rate.before} → <b>A$${res.rate.after}</b></li>` : ""}</ul>`;
 
@@ -529,7 +530,7 @@ function wireCmdConsole(main, { applyRows, pending, categories }) {
     if (p.cmd === "help") { bot("Opened the command list.", "info"); openHelp(); return; }
     if (p.cmd === "check") { bot(`<ul class="stock">${p.rows.slice(0, 12).map((r) => `<li>${stockLine(r)}</li>`).join("")}</ul>${p.rows.length > 12 ? `<small>and ${p.rows.length - 12} more, be more specific</small>` : ""}`, "info"); return; }
     if (p.cmd === "low") {
-      const lowRows = inventoryRows.filter((r) => r.total === 0 || (r.sized && SIZES.some((s) => !r.sizes[s])));
+      const lowRows = inventoryRows.filter((r) => r.total === 0 || (r.sized && SIZES.some((s) => made(r, s) && !r.sizes[s])));
       bot(lowRows.length ? `${lowRows.length} colourway${lowRows.length === 1 ? "" : "s"} sold out or missing sizes:<ul class="stock">${lowRows.slice(0, 30).map((r) => `<li>${stockLine(r)}</li>`).join("")}</ul>` : "Every colourway has every size in stock.", "info");
       return;
     }

@@ -56,7 +56,7 @@ test("rate, check, new", () => {
   assert.equal(p("rate 75 axel brown").rate, 75);
   assert.equal(p("check axel").rows.length, 4);
   const n = p("new Duke / Patent Tan 40x2 41 @70 loafers");
-  assert.deepEqual(n.newRow, { model: "Duke", colourway: "Patent Tan", base: "Tan", category: "Loafers & Dress", sizes: { ...z, 40: 2, 41: 1 }, bulk: 0, retail: 70 });
+  assert.deepEqual(n.newRow, { model: "Duke", colourway: "Patent Tan", base: "Tan", category: "Loafers & Dress", sizes: { 35: 0, 36: 0, 37: 0, 38: 0, ...z, 40: 2, 41: 1 }, bulk: 0, retail: 70 });
   const b = p("new zane zipper / grey bulk 6");
   assert.equal(b.newRow.category, "Boots"); assert.equal(b.newRow.bulk, 6); assert.equal(b.newRow.retail, 75);
   assert.match(p("new Axel / Brown 42").error, /already in the sheet/);
@@ -70,4 +70,11 @@ test("errors are friendly; suggestions complete names", () => {
   assert.equal(suggest("/ad", rows)[0].title, "add");
   assert.equal(suggest("/add 3 axel bro", rows)[0].insert, "/add 3 axel brown ");
   assert.equal(describe(p("add axel brown 40x2 41x3")), "Axel / Brown: +2 EU 40, +3 EU 41");
+});
+
+test("sizes follow the shoe: women's rows take 35 to 39, men's rows don't", () => {
+  const w = [{ rowNumber: 2, model: "Series", colourway: "Series 001 White And Tan", sizes: { 35: 1, 36: 1, 37: 1, 38: 0, 39: 0 }, range: [35, 36, 37, 38, 39], bulk: 0, retail: 60, category: "Sneakers" }];
+  assert.deepEqual(parseCommand("add 1 series white tan all", w).ops.map((o) => o.size), [35, 36, 37, 38, 39]);
+  assert.deepEqual(parseCommand("add 2 series white tan 38", w).ops, [{ size: 38, mode: "add", value: 2 }]);
+  assert.match(p("add 1 axel brown 36").error, /EU 39–43/);
 });

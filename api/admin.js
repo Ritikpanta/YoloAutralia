@@ -14,7 +14,7 @@ import { promotionsFor, cleanPromotions, savePromotions } from "../lib/promotion
 import { listCustomers, findCustomer, saveCustomer } from "../lib/customers.js";
 import { hashPassword } from "../lib/auth.js";
 import crypto from "node:crypto";
-import { SHOP } from "../lib/shop-config.js";
+import { SHOP, sizesFor, ALL_SIZES as SIZES } from "../lib/shop-config.js";
 import { buildInsights, storeHealth } from "../lib/insights.js";
 import { stripe } from "../lib/stripe.js";
 import { listPromoCodes, cleanPromoInput, createPromoCode, setPromoActive, promoText } from "../lib/promo-codes.js";
@@ -43,7 +43,6 @@ async function stripeIssues() {
 
 const LOG_TAB = "Admin Log";
 const LOG_H = ["Time (Sydney)", "Admin", "Action", "Details"];
-const SIZES = [39, 40, 41, 42, 43];
 const json = (body, status = 200, headers = {}) => new Response(JSON.stringify(body), {
   status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow", ...headers }
 });
@@ -88,7 +87,7 @@ function linkRows(invRows, products) {
     const sized = Object.values(r.sizes).some((n) => n > 0) || r.bulk === 0;
     const total = sized ? SIZES.reduce((a, s) => a + (r.sizes[s] || 0), 0) : r.bulk;
     const price = prod ? (Number(prod.sale) > 0 ? Number(prod.sale) : Number(prod.price) || 0) : 0;
-    return { rowNumber: r.rowNumber, model: r.model, colourway: r.colourway, sizes: r.sizes, bulk: r.bulk, sized, total, retail: r.retail, sheetCategory: r.category,
+    return { rowNumber: r.rowNumber, model: r.model, colourway: r.colourway, sizes: r.sizes, range: sizesFor(prod, colour), bulk: r.bulk, sized, total, retail: r.retail, sheetCategory: r.category,
       label: `${r.model} ${r.colourway}`, price, live: Boolean(prod && !prod.hidden),
       product: prod ? { slug: prod.slug, name: prod.name, category: prod.category, image: prod.cutout || prod.images?.[0] || "", hidden: Boolean(prod.hidden),
         colour: colour ? colour.name : null, hex: colour?.hex || null, saleLabel: (prod.name + (colour ? " " + colour.name : "")).toLowerCase() } : null };
@@ -141,7 +140,7 @@ async function dashboard(days) {
     const cat = r.product?.category || "unlinked";
     const c = cats.get(cat) || { category: cat, pairs: 0, value: 0, colourways: 0 }; c.pairs += r.total; c.value += r.total * r.price; c.colourways += 1; cats.set(cat, c);
     if (r.total === 0) out.push({ model: r.model, colourway: r.colourway });
-    else if (r.sized) { const thin = SIZES.filter((s) => !r.sizes[s]); if (thin.length) low.push({ model: r.model, colourway: r.colourway, missing: thin, left: r.total }); }
+    else if (r.sized) { const thin = r.range.filter((s) => !r.sizes[s]); if (thin.length) low.push({ model: r.model, colourway: r.colourway, missing: thin, left: r.total }); }
     else if (r.total <= 2) low.push({ model: r.model, colourway: r.colourway, missing: [], left: r.total });
   }
   const health = storeHealth();
@@ -207,7 +206,7 @@ async function stockCommand(admin, b) {
     const bulk = o.size === "bulk", size = Number(o.size);
     if (!bulk && !SIZES.includes(size)) throw new CmdError(`EU ${o.size} isn't a size column.`);
     const col = bulk ? inv.cols.bulk : inv.cols[size];
-    if (col == null || col < 0) throw new CmdError("There's no Bulk column in the sheet.");
+    if (col == null || col < 0) throw new CmdError(`There's no ${bulk ? "Bulk" : "EU " + size} column in the sheet.`);
     const v = Math.floor(Number(o.value));
     if (!Number.isFinite(v) || Math.abs(v) > 9999) throw new CmdError("One of the numbers isn't valid.");
     const before = bulk ? row.bulk : row.sizes[size];

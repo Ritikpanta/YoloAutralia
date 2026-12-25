@@ -266,3 +266,14 @@ test("balance on an order: the sheet sets the amount, paying clears it once and 
     assert.match((await open()).headers.get("location"), /\/track$/, "nothing left to pay");
   } finally { globalThis.fetch = real; forgetTabs(); }
 });
+
+test("women's sizes with their own columns: only the sizes on the shelf can be bought, and the sale comes off that column", async () => {
+  for (const r of sheet) r.push(...(r[0] === "Model" ? ["35", "36", "37", "38"] : ["", "", "", ""]));
+  sheet.splice(4, 0, ["Series", "Series 001 White and grey", "White", "Sneakers", "", "", "", "", "", "", 2, 1, "", "", 1]);
+  const { decrementStock } = await import("../lib/sheets.js");
+  const buy = async (size) => (await checkout(req([{ slug: "series-001", colour: "white-and-grey", size, qty: 1 }]))).status;
+  assert.equal(await buy(35), 200); assert.equal(await buy(38), 200);
+  assert.equal(await buy(36), 409); assert.equal(await buy(39), 409);
+  await decrementStock([{ ref: { model: "Series", colourway: "Series 001 White and grey" }, size: 38, qty: 1 }]);
+  assert.equal(sheet[4][14], 0); assert.equal(sheet[4][11], 1);
+});

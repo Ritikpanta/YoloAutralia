@@ -4,9 +4,8 @@
 // { live: true, totals: { "odin": 4, ... } }
 import { liveProducts } from "../lib/catalog-live.js";
 import { sheetsConfigured, readInventory, findRow, available } from "../lib/sheets.js";
-import { sizesFor } from "../lib/shop-config.js";
+import { sizesFor, ALL_SIZES as SIZES } from "../lib/shop-config.js";
 
-const SIZES = [39, 40, 41, 42, 43];
 const json = (body, status = 200, cache = "public, s-maxage=30, stale-while-revalidate=120") =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json", "Cache-Control": cache } });
 
