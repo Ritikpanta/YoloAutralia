@@ -19,7 +19,7 @@ export function footAndShoe(heightCm, weightKg, footCm, min = 39, max = 43) {
 
 const STYLE_BY_SLUG = {
   "axel-penny": "loafer", "retro-vegan": "loafer", "vegan-penny-loafer": "loafer", "monarch-loafers": "loafer", "duke": "loafer",
-  "polo-horsebit-loafers": "loafer", "pattern-penny": "loafer",
+  "polo-horsebit-loafers": "loafer", "pattern-penny": "loafer", "turbo": "loafer",
   "eden": "derby", "volt": "derby", "eton": "derby", "hampton": "derby", "odin": "derby",
   "capri": "sneaker", "vista": "sneaker", "essential-vegan": "sneaker", "series-001": "sneaker", "series-002": "sneaker", "series-003": "sneaker", "series-005": "sneaker",
   "monaco": "slipon", "summerset": "slipon", "heritage": "slipon", "amber": "slipon", "monks": "slipon", "series-006": "slipon",
